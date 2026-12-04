@@ -144,3 +144,33 @@ input,select { width:100%; height:48px; margin-top:9px; padding:0 13px; color:va
 .sp-decisions { list-style:none; padding:0; margin:16px 0 0; display:grid; gap:6px; }.sp-decisions li { display:grid; gap:3px; border-left:2px solid var(--line); padding:4px 8px; font-size:11px; }.sp-decisions li small { color:var(--muted); font-size:10px; }.sp-decisions li.good { border-color:var(--green); }.sp-decisions li.mixed { border-color:#e0b44c; }.sp-decisions li.mistake { border-color:#ff7a62; }
 @media(max-width:650px){.sp-seat{width:96px}.sp-card{width:22px;height:32px;font-size:10px}.sp-board .sp-card{width:30px;height:42px;font-size:13px}}
 .sp-sizes { list-style:none; padding:0; margin:10px 0 0; display:grid; gap:4px; }.sp-sizes li { display:grid; grid-template-columns:1fr auto auto; gap:10px; font-size:11px; color:var(--muted); }.sp-sizes b { color:var(--ink); font-weight:500; }.sp-sizes em { font-style:normal; min-width:72px; text-align:right; }.sp-total { margin:10px 0 0; font-size:11px; color:var(--muted); }
+/* Solo study: live coach card, waiting note, and the hero-vs-coach review. */
+.coach { border:1px solid var(--line); border-radius:8px; padding:12px; margin:0 0 14px; display:grid; gap:8px; }
+.coach-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.coach-head b { font:700 9px/1 monospace; letter-spacing:.14em; color:#8ca08f; }
+.coach-toggle { display:flex; align-items:center; gap:5px; color:var(--muted); font-size:10px; cursor:pointer; }
+.coach-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font:700 9px/1.4 monospace; letter-spacing:.06em; color:#68736b; }
+.coach-meta .coach-source { color:var(--green); }
+.coach-rec { margin:0; font-size:16px; font-weight:800; color:var(--green); }
+.coach-rows { list-style:none; padding:0; margin:0; display:grid; gap:4px; }
+.coach-rows li { display:grid; grid-template-columns:1fr auto auto; gap:10px; align-items:baseline; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); }
+.coach-rows li.primary { border-color:var(--green); color:var(--ink); }
+.coach-rows b { color:var(--ink); font-weight:700; }
+.coach-rows em { font-style:normal; font-size:10px; }
+.coach-numbers { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.coach-numbers span { display:grid; gap:2px; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:9px; color:#68736b; }
+.coach-numbers b { font-size:13px; color:var(--ink); }
+.coach-equity-note { margin:0; font:700 9px/1.4 monospace; color:#68736b; }
+.coach-note { margin:0; font-size:11px; line-height:1.6; color:var(--muted); }
+.coach-pending { margin:0; font-size:10px; color:#e0b44c; }
+.coach .coach-source { font:700 9px/1.4 monospace; color:#68736b; letter-spacing:.04em; }
+.solo-wait { margin:14px 0; font-size:11px; line-height:1.5; color:var(--muted); }
+.solo-review { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; }
+.review-head { display:grid; gap:4px; margin:0 0 4px; }
+.review-head b { font:700 9px/1 monospace; letter-spacing:.14em; color:#8ca08f; }
+.review-head span { font-size:10px; color:var(--muted); }
+.sp-decisions li.pending,.sp-decisions li.ungraded { border-color:#3a4740; opacity:.75; }
+.sp-decisions li small b { color:var(--ink); font-weight:700; }
+.solo-delta { font-size:14px; font-weight:800; }
+.solo-delta.up { color:var(--green); }
+.solo-delta.down { color:#ff7a62; }

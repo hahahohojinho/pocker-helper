@@ -33,7 +33,7 @@ function sizePresets(hand: SelfPlayHand, turn: ActiveTurn, type: ActionType): Si
 }
 
 /** Action buttons for the seat to act: one button per fixed action, size presets plus a custom amount per raise. */
-export default function SelfPlayDock({ hand, turn, onAct }: { hand: SelfPlayHand; turn: ActiveTurn; onAct: (type: ActionType, amount: number) => void }) {
+export default function PlayDock({ hand, turn, onAct }: { hand: SelfPlayHand; turn: ActiveTurn; onAct: (type: ActionType, amount: number) => void }) {
   const [custom, setCustom] = useState("");
   const allowed = turn.allowed as ActionType[];
   const fixed = allowed.filter(type => !RAISE_TYPES.includes(type));
