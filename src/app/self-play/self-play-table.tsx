@@ -11,8 +11,8 @@ import { carryStacks, finishHand } from "@/lib/self-play/settlement";
 import { NO_RAKE } from "@/lib/table-config";
 import type { PostflopActionType } from "@/lib/postflop-machine";
 import { seatCoordinates } from "../table-ui";
-import PlayingCard from "./playing-card";
-import SelfPlayDock, { ACTION_LABELS, type ActionType } from "./self-play-dock";
+import PlayingCard from "../playing-card";
+import PlayDock, { ACTION_LABELS, type ActionType } from "../play-dock";
 import { DecisionList, PostflopAdviceCard, PreflopAdviceCard, type DecisionLog } from "./self-play-advice";
 import { useSolverAdvice } from "./use-solver-advice";
 
@@ -50,7 +50,7 @@ function SetupScreen({ onStart }: { onStart: (players: number, stack: number, se
       <button type="button" onClick={start}>딜 시작</button>
     </div>
     {message && <p className="validation-message">{message}</p>}
-    <p className="lobby-description"><Link href="/">액션 빌더로 돌아가기</Link></p>
+    <p className="lobby-description"><Link href="/">액션 빌더로 돌아가기</Link> · CPU와 한 핸드씩 연습하려면 <Link href="/solo">솔로 연습</Link></p>
   </section></main>;
 }
 
@@ -167,7 +167,7 @@ export default function SelfPlayTable() {
         {turn.kind === "preflop" && <PreflopAdviceCard advice={advice} note={preflopNote} revealed={adviceRevealed} onReveal={() => setAdviceShownFor(decisionPoint)} />}
         {turn.kind === "postflop" && <PostflopAdviceCard entry={postflop.spot ? solver.entries[postflop.spot.key] : undefined} solving={postflop.spot !== null && solver.running === postflop.spot.key}
           queued={solver.running !== null && solver.running !== postflop.spot?.key} notes={postflopNotes} revealed={adviceRevealed} onReveal={() => setAdviceShownFor(decisionPoint)} onRetry={() => { if (postflop.spot) solver.retry(postflop.spot); }} />}
-        {turn.kind !== "over" && <SelfPlayDock key={`${hand.preflop.length}-${hand.postflop.length}`} hand={hand} turn={turn} onAct={act} />}
+        {turn.kind !== "over" && <PlayDock key={`${hand.preflop.length}-${hand.postflop.length}`} hand={hand} turn={turn} onAct={act} />}
         {turn.kind === "over" && result && (result.ok
           ? <div className="sp-result">{result.winners.map(seat => <p key={seat}>P{hand.seatPlayer[seat]! + 1} ({SLOT_POSITIONS[seat]}) +{result.payouts[seat]}BB</p>)}<button type="button" onClick={nextHand}>다음 핸드</button></div>
           : <p className="validation-message">{result.message}</p>)}

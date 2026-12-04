@@ -22,7 +22,7 @@ const WIDEN_WEIGHT = 0.05;
 const DEAL_FAILURE = /상대 콤보/;
 
 /** The range plus every other starting hand at a small weight, so several narrow ranges can always be dealt. */
-function widenRange(rangeText: string) {
+export function widenRange(rangeText: string) {
   const present = new Set(rangeText.split(",").map(entry => entry.split(":")[0].trim()));
   return [rangeText, ...allStartingHands.filter(hand => !present.has(hand)).map(hand => `${hand}:${WIDEN_WEIGHT}`)].filter(Boolean).join(",");
 }
@@ -31,14 +31,14 @@ function widenRange(rangeText: string) {
  * Equity against the opponents' ranges. Off-model actions can collapse inferred ranges to a few hands (several seats
  * all "holding" the same pair), which cannot be dealt together; the ranges are then widened and the answer says so.
  */
-function rangesAndEquity(hole: string[], board: string[], ranges: string[]) {
+export function rangesAndEquity(hole: string[], board: string[], ranges: string[], iterations = EQUITY_ITERATIONS) {
   try {
-    return { ranges, equity: calculateRangeEquity(hole, board, ranges, EQUITY_ITERATIONS).equity, widened: false };
+    return { ranges, equity: calculateRangeEquity(hole, board, ranges, iterations).equity, widened: false };
   } catch (error) {
     // Only a deal failure (opponent combos that collide) is fixed by widening; bad input is a real error.
     if (!(error instanceof Error) || !DEAL_FAILURE.test(error.message)) throw error;
     const widened = ranges.map(widenRange);
-    return { ranges: widened, equity: calculateRangeEquity(hole, board, widened, EQUITY_ITERATIONS).equity, widened: true };
+    return { ranges: widened, equity: calculateRangeEquity(hole, board, widened, iterations).equity, widened: true };
   }
 }
 
