@@ -150,6 +150,10 @@ Plan (reordered): 2a range weights (done) -> 1 presets/budget (done) -> 4 model 
 
 ## Next TODO
 
+0. P0-4 flop library rebuild with later-street betting (plan, not started; scope undecided). Tree: manifest flop tree (bet 50 / raise 60, maxRaises 2) + `betSizesByStreet {turn:[[1/2],[]], river:[[1/2],[]]}`, 120 s per flop (SRP ~0.7-0.9%, 3BP ~1.0-1.6%).
+   - Scope options: (a) SRP BTN-BB, CO-BB, SB-BB first (~7 CPU days), keep the checkdown library for the rest; (b) all 17 scenarios (~41 CPU days, resumable); (c) hold.
+   - Before building, TS wiring: add `betSizesByStreet` to the manifest scenarios (`manifest.ts` `buildScenarioSpec`), `specHash` and `buildNodesRequest` in `scripts/build-flop-library.mjs` (hash change = old files become stale, so write to a new scenario id or out dir to keep the old library usable meanwhile), `format.ts` validation, `lookup.ts:49` (match a scenario whose later sizes equal the request's instead of always missing), `WasmSolveRequest.betSizesByStreet` type (add `turn`), and drop the `CHECKDOWN TREE` / `이후 스트리트 체크다운 근사` label for rebuilt scenarios.
+   - Measurement tool: `artifacts/bench/p04/p04-measure.mjs <root> <scenario> <budgetMs> <count> <turn> <river>` (`50,0` = bet 50 bet-only; env `MAX_RAISES`), results in `p04.out` (gitignored).
 1. Flop library: DONE 2026-11-13. 17 scenarios x 1755 = 29835 flops, 1.8 GB in `public/data/flop-library` (gitignored, local only); after the 90 s `--redo-above 0.5` pass every flop is <=0.5% (mean 0.097%). Logon task removed; default release adapter rebuilt 2026-11-13 (capabilities report 3-way river+turn). Left: back up `public/data/flop-library` off this disk (location not chosen yet), restart the app (no `next start` was running). Next library candidates: limp pots (SB limp vs BB, iso pots), 4-bet pots, other stack depths, 8-max.
 2. Multiway follow-ups: 3-way turn is done with the river checked down (4682871). Still open: flop 3-way (not feasible in 10 s; keeps MODEL EV), 4+ players (MODEL EV), turn with a played river (~3.8 s per iteration estimated; would need kernel/isomorphism optimization).
 
