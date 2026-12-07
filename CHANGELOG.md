@@ -2,6 +2,11 @@
 
 ## Unreleased - master (2026-12-07)
 
+### Solver requests: bet-only later streets (P0-4 preparation)
+- Measured a flop library with turn/river betting: with the library's flop tree, any later-street size was rejected by the tree limit (3M nodes / 4 GB). Cause: dcfr-solver reuses a street's last size depth for deeper raises, so "bet 50%" also meant "raise 50%".
+- `betSizesByStreet` accepts empty trailing raise depths (`[[1/2],[]]`): a bet-only street, all-in only under `allinPotRatio`. Main `betSizes` unchanged. dcfr-core only; the dcfr-solver submodule is untouched. Adapter and wasm rebuilt.
+- With flop bet 50 / raise 60 kept and turn/river bet 50 only: SRP 0.55-1.05% at 90-120 s, 3BP 0.96-1.64% at 120 s per flop (~41 CPU days for all 17 scenarios). Dropping every raise instead reached 0.40-0.51% at 60 s (SRP) but loses the flop raise. Build not started; scope needs a decision.
+
 ### Post-merge check and preflop grade labels
 - Browser E2E after the three-branch merge (`next dev` + native adapter): main panel smoke, self play 2 players (seed 11) and 3 players (seed 7), solo study page; no console errors.
 - Found: the local adapter exe predated the street cache and rejected `export` (HTTP 400), so self play silently fell back to wasm (flop 18 s at 17.8%). Rebuilt here; flop 8.5 s native, cached nodes 0.0 s. The exe is gitignored, so every PC must rebuild after pulling dcfr-core changes.
