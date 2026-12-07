@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { clearPreflopPacks, installPreflopPack, parsePreflopPack } from "../preflop-packs";
 import { dealHand, orderedDeck, shuffleDeck } from "./deck";
-import { applyAction, canUndo, createHand, handTurn, occupiedSlots, SLOT_POSITIONS, undoAction, visibleBoard, type SelfPlayHand } from "./hand-state";
+import { applyAction, canUndo, createHand, handTurn, occupiedSlots, slotPositions, tableSizeFor, undoAction, visibleBoard, type SelfPlayHand } from "./hand-state";
 import { carryStacks, finishHand } from "./settlement";
 import { gradePreflop, preflopAdvice, preflopBucket } from "./preflop-advice";
 import { postflopPresets, preflopRaisePresets } from "./sizing";
@@ -37,13 +40,16 @@ describe("deck", () => {
 
 describe("table layout", () => {
   it("seats the blinds first and fills earlier positions as players join", () => {
-    const positions = (count: number) => occupiedSlots(count).map(slot => SLOT_POSITIONS[slot]);
+    const positions = (count: number) => occupiedSlots(count).map(slot => slotPositions(tableSizeFor(count))[slot]);
     expect(positions(2)).toEqual(["SB", "BB"]);
     expect(positions(3)).toEqual(["BTN", "SB", "BB"]);
     expect(positions(4)).toEqual(["BTN", "SB", "BB", "CO"]);
-    expect(positions(6)).toEqual(SLOT_POSITIONS);
+    expect(positions(6)).toEqual(slotPositions(6));
+    // Seven or eight players sit at the 8-max slots; seven leave UTG empty.
+    expect(positions(7)).toEqual(["BTN", "SB", "BB", "UTG+1", "MP", "HJ", "CO"]);
+    expect(positions(8)).toEqual(slotPositions(8));
     expect(() => occupiedSlots(1)).toThrow();
-    expect(() => occupiedSlots(7)).toThrow();
+    expect(() => occupiedSlots(9)).toThrow();
   });
   it("folds empty slots up front so the first seated player acts", () => {
     const hand = createHand({ seed: 1, handNo: 0, stacks: [100, 100, 100] });
@@ -51,6 +57,25 @@ describe("table layout", () => {
     expect(handTurn(hand)).toMatchObject({ kind: "preflop", position: "BTN" });
     expect(canUndo(hand)).toBe(false);
     expect(undoAction(hand)).toBe(hand);
+  });
+  it("plays an 8-handed hand from UTG and settles it on the 8-max record", () => {
+    const hand = createHand({ seed: 7, handNo: 0, stacks: Array(8).fill(100) });
+    expect(hand.tableSize).toBe(8);
+    expect(hand.holeCards.every(cards => cards !== null)).toBe(true);
+    expect(handTurn(hand)).toMatchObject({ kind: "preflop", position: "UTG" });
+    // UTG opens, everyone folds to the BB, who calls: a heads-up flop with the BB first.
+    const flop = play(hand, [["open", 2.5], ["fold", 0], ["fold", 0], ["fold", 0], ["fold", 0], ["fold", 0], ["fold", 0], ["call", 2.5]]);
+    expect(handTurn(flop)).toMatchObject({ kind: "postflop", street: "flop", position: "BB" });
+    const done = play(flop, [["check", 0], ["bet", 2], ["fold", 0]]);
+    const result = finishHand(done, NO_RAKE);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.record.tableSize).toBe(8);
+    expect(sum(result.stacks)).toBe(800);
+  });
+  it("seats seven players at the 8-max table with UTG folded up front", () => {
+    const hand = createHand({ seed: 7, handNo: 0, stacks: Array(7).fill(100) });
+    expect(hand.preflop.map(action => action.position)).toEqual(["UTG"]);
+    expect(handTurn(hand)).toMatchObject({ kind: "preflop", position: "UTG+1" });
   });
   it("moves the button one player per hand", () => {
     const first = createHand({ seed: 1, handNo: 0, stacks: [100, 90, 80] });
@@ -153,5 +178,15 @@ describe("preflop advice", () => {
     expect(gradePreflop(advice, "open")).toMatchObject({ bucket: "3-bet", best: "3-bet", verdict: "good" });
     expect(preflopBucket("limp")).toBe("Call");
     expect(preflopAdvice(hand, 3, ["As", "As"])).toBeNull();
+  });
+  it("answers an 8-handed table from the 8-max pack", () => {
+    installPreflopPack(parsePreflopPack(readFileSync(join(process.cwd(), "public", "data", "preflop", "8max-100bb.json"), "utf8")));
+    try {
+      const hand = createHand({ seed: 1, handNo: 0, stacks: Array(8).fill(100) });
+      const advice = preflopAdvice(hand, 3, ["7s", "2h"]);
+      if (!advice) throw new Error("no advice");
+      expect(advice.strategySource).toMatch(/8max/);
+      expect(gradePreflop(advice, "fold").verdict).toBe("good");
+    } finally { clearPreflopPacks(); }
   });
 });

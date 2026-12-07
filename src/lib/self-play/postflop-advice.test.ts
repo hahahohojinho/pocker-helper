@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, createHand, handTurn, SLOT_POSITIONS, type SelfPlayHand } from "./hand-state";
+import { applyAction, createHand, handTurn, positionsOf, type SelfPlayHand } from "./hand-state";
 import { adviceKey, checkedDown, gradePostflop, headsUpRequest, labelAmount, parsePostflopAdvice, streetStartRange, streetStartSeats } from "./postflop-advice";
 import type { PostflopActionType } from "../postflop-machine";
 import type { PlayerActionType } from "../game-state";
@@ -41,7 +41,7 @@ describe("headsUpRequest", () => {
     const request = headsUpRequest(hand, turn, hand.holeCards[turn.seat]!, "native")!;
     // The BB is out of position: its range is the solver's OOP range, the SB's the IP range.
     const actor = { seat: turn.seat, hole: hand.holeCards[turn.seat]! };
-    const sbSeat = SLOT_POSITIONS.indexOf("SB");
+    const sbSeat = positionsOf(hand).indexOf("SB");
     expect(request.oopRange).toBe(streetStartRange(hand, "flop", turn.seat, actor));
     expect(request.ipRange).toBe(streetStartRange(hand, "flop", sbSeat, actor));
     expect(request.oopRange).not.toBe(request.ipRange);

@@ -5,7 +5,7 @@ import type { PostflopContext } from "../postflop-hand-state";
 import type { PostflopActionType } from "../postflop-machine";
 import { buildWasmSolveRequest, MAX_TURN_AGGRESSIONS_WITH_RIVER, type WasmSolveRequest } from "../wasm-solver/request";
 import { STREET_EXPORT_NODES } from "./street-cache";
-import { BOARD_COUNT, postflopSetup, SLOT_POSITIONS, type HandTurn, type PostflopStreet, type SelfPlayHand } from "./hand-state";
+import { BOARD_COUNT, positionsOf, postflopSetup, type HandTurn, type PostflopStreet, type SelfPlayHand } from "./hand-state";
 
 export type SolveBackend = "native" | "wasm";
 type PostflopTurn = Extract<HandTurn, { kind: "postflop" }>;
@@ -23,7 +23,7 @@ export function streetStartSeats(hand: SelfPlayHand, street: PostflopStreet): nu
  * postflop actions, and the board. The acting seat's own combo is kept in its range so the solver can answer for it.
  */
 export function streetStartRange(hand: SelfPlayHand, street: PostflopStreet, seat: number, actor: { seat: number; hole: readonly [string, string] }): string {
-  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: SLOT_POSITIONS[seat], stack: hand.startStacks[seat], tableSize: 6 }).text;
+  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: positionsOf(hand)[seat], stack: hand.startStacks[seat], tableSize: hand.tableSize }).text;
   const earlier = hand.postflop.filter(action => action.seat === seat && action.street !== street).map(action => action.type);
   const range = conditionRangeOnPostflop({ rangeText: preflop, boardCodes: hand.board.slice(0, BOARD_COUNT[street]), actions: earlier });
   return seat === actor.seat ? ensureComboInRange(range, [...actor.hole]) : range;

@@ -7,7 +7,7 @@ import { conditionRangeOnPostflop, inferRangeFromPreflop } from "../range-model"
 import { buildMultiwaySolveRequest, MULTIWAY_MAX_PLAYERS, streetStartPotLayers, type MultiwaySolveRequest } from "../wasm-solver/multiway-request";
 import { getSolverPreset } from "../solver-presets";
 import { allStartingHands } from "../strategy-data";
-import { BOARD_COUNT, postflopSetup, preflopState, SLOT_POSITIONS, type HandTurn, type SelfPlayHand } from "./hand-state";
+import { BOARD_COUNT, positionsOf, postflopSetup, preflopState, type HandTurn, type SelfPlayHand } from "./hand-state";
 import { streetStartRange, streetStartSeats, type PostflopAdvice, type SizeDetail } from "./postflop-advice";
 import { postflopPresets } from "./sizing";
 
@@ -44,7 +44,7 @@ function rangesAndEquity(hole: string[], board: string[], ranges: string[]) {
 
 /** An opponent's range now: preflop inference conditioned on all of its postflop actions so far (public only). */
 function currentRange(hand: SelfPlayHand, turn: PostflopTurn, seat: number) {
-  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: SLOT_POSITIONS[seat], stack: hand.startStacks[seat], tableSize: 6 }).text;
+  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: positionsOf(hand)[seat], stack: hand.startStacks[seat], tableSize: hand.tableSize }).text;
   const actions = hand.postflop.filter(action => action.seat === seat).map(action => action.type);
   return conditionRangeOnPostflop({ rangeText: preflop, boardCodes: hand.board.slice(0, BOARD_COUNT[turn.street]), actions });
 }
@@ -109,11 +109,11 @@ export function multiwayRequest(hand: SelfPlayHand, turn: PostflopTurn, actorHol
   const startSeats = streetStartSeats(hand, turn.street);
   if (startSeats.length !== MULTIWAY_MAX_PLAYERS) return null;
   // Every seat still in the hand, in postflop order (all-in seats included with a zero stack), as in the panel.
-  const ordered = postflopOrder(SLOT_POSITIONS, preflopState(hand).foldedSeats).filter(slot => startSeats.includes(slot));
+  const ordered = postflopOrder(positionsOf(hand), preflopState(hand).foldedSeats).filter(slot => startSeats.includes(slot));
   if (ordered.filter(slot => (turn.context.remainingAtStart[slot] ?? 0) > 0).length < 2) return null;
   const actor = { seat: turn.seat, hole: actorHole };
   const preset = getSolverPreset("multiway", turn.street);
-  const committed = new Map(SLOT_POSITIONS.map((_, slot) => [slot, Math.max(0, hand.startStacks[slot] - (turn.context.remainingAtStart[slot] ?? 0))]));
+  const committed = new Map(positionsOf(hand).map((_, slot) => [slot, Math.max(0, hand.startStacks[slot] - (turn.context.remainingAtStart[slot] ?? 0))]));
   return buildMultiwaySolveRequest({
     board: hand.board.slice(0, BOARD_COUNT[turn.street]), heroHole: [...actorHole], heroIndex: ordered.indexOf(turn.seat),
     players: ordered.map(slot => ({ range: streetStartRange(hand, turn.street, slot, actor), stack: turn.context.remainingAtStart[slot] ?? 0 })),

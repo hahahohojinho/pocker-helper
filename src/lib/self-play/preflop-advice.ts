@@ -1,6 +1,6 @@
 import { preflopEffectiveStack, recommendFromHistory, type PlayerActionType } from "../game-state";
 import { comboToClass } from "../profiling/hand-record";
-import { SLOT_POSITIONS, type SelfPlayHand } from "./hand-state";
+import { positionsOf, type SelfPlayHand } from "./hand-state";
 
 export type PreflopAdvice = ReturnType<typeof recommendFromHistory> & { hand: string; effectiveStack: number };
 /** The recommendation's three buckets: fold, the passive line (limp/call/check), the aggressive line (any raise). */
@@ -14,7 +14,7 @@ export function preflopAdvice(hand: SelfPlayHand, seat: number, holeCards: reado
   const handClass = comboToClass(holeCards[0], holeCards[1]);
   if (!handClass) return null;
   const effectiveStack = preflopEffectiveStack(hand.startStacks, seat, hand.preflop);
-  const recommendation = recommendFromHistory({ heroPosition: SLOT_POSITIONS[seat], hand: handClass, effectiveStack, actions: hand.preflop, tableSize: 6 });
+  const recommendation = recommendFromHistory({ heroPosition: positionsOf(hand)[seat], hand: handClass, effectiveStack, actions: hand.preflop, tableSize: hand.tableSize });
   return { ...recommendation, hand: handClass, effectiveStack };
 }
 
