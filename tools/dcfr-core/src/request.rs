@@ -5,6 +5,8 @@ use dcfr_solver::game::{Action, BetSize, Street};
 use dcfr_solver::range::Range;
 use serde::Deserialize;
 
+use crate::street::{Export, MAX_EXPORT_COMBOS, MAX_EXPORT_NODES};
+
 pub const MAX_ITERATIONS: u32 = 5000;
 pub const MAX_RAISES: u8 = 4;
 pub const MAX_SIZES_PER_DEPTH: usize = 6;
@@ -59,6 +61,16 @@ pub struct RawRequest {
     /// wasm only: measured nanoseconds per work unit (action slot x live combo) per iteration, for planning.
     #[serde(default)]
     pub iteration_cost_ns: Option<f64>,
+    /// Also answer the later decisions of the solved street for these combos (see `street.rs`).
+    #[serde(default)]
+    pub export: Option<RawExport>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RawExport {
+    pub combos: Vec<String>,
+    pub max_nodes: u8,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +116,7 @@ pub struct SolveRequest {
     pub history: Vec<Action>,
     pub time_budget_ms: Option<u32>,
     pub iteration_cost_ns: Option<f64>,
+    pub export: Option<Export>,
 }
 
 fn fraction(value: [i32; 2], label: &str) -> Result<BetSize, String> {
@@ -135,16 +148,27 @@ fn parse_depths(depths: &[Vec<[i32; 2]>], label: &str) -> Result<Vec<Vec<BetSize
         .collect()
 }
 
-fn parse_hero(hero: &str, board: Hand) -> Result<usize, String> {
-    if hero.len() != 4 || !hero.is_ascii() {
-        return Err("hero must contain two cards".into());
+fn parse_combo(cards: &str, board: Hand, label: &str) -> Result<usize, String> {
+    if cards.len() != 4 || !cards.is_ascii() {
+        return Err(format!("{label} must contain two cards"));
     }
-    let first = parse_card(&hero[0..2]).ok_or("invalid hero card")?;
-    let second = parse_card(&hero[2..4]).ok_or("invalid hero card")?;
+    let first = parse_card(&cards[0..2]).ok_or(format!("invalid {label} card"))?;
+    let second = parse_card(&cards[2..4]).ok_or(format!("invalid {label} card"))?;
     if first == second || board.contains(first) || board.contains(second) {
-        return Err("hero cards must differ from each other and from the board".into());
+        return Err(format!("{label} cards must differ from each other and from the board"));
     }
     Ok(combo_index(first, second) as usize)
+}
+
+fn parse_export(raw: &RawExport, board: Hand) -> Result<Export, String> {
+    if raw.combos.is_empty() || raw.combos.len() > MAX_EXPORT_COMBOS {
+        return Err(format!("export.combos must list 1..={MAX_EXPORT_COMBOS} combos"));
+    }
+    if !(1..=MAX_EXPORT_NODES).contains(&raw.max_nodes) {
+        return Err(format!("export.maxNodes must be 1..={MAX_EXPORT_NODES}"));
+    }
+    let combos = raw.combos.iter().map(|cards| parse_combo(cards, board, "export combo").map(|combo| (combo, cards.clone()))).collect::<Result<Vec<_>, _>>()?;
+    Ok(Export { combos, max_nodes: raw.max_nodes })
 }
 
 impl SolveRequest {
@@ -219,7 +243,8 @@ impl SolveRequest {
         Ok(SolveRequest {
             board,
             street,
-            hero_index: raw.hero.as_deref().map(|hero| parse_hero(hero, board)).transpose()?,
+            hero_index: raw.hero.as_deref().map(|hero| parse_combo(hero, board, "hero")).transpose()?,
+            export: raw.export.as_ref().map(|export| parse_export(export, board)).transpose()?,
             ranges: [oop, ip],
             pot: raw.pot,
             stacks: raw.stacks,

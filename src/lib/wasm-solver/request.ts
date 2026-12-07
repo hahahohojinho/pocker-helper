@@ -32,10 +32,12 @@ export interface WasmSolveInput {
   allInPotRatio?:number;
   /** Cash-game rake: percent of each pot, capped in BB per pot. */
   rake?:RakeSetting;
+  /** Also answer the street's later decisions for these hole cards (at most `maxNodes` nodes); see dcfr-core street.rs. */
+  exportStreet?:{combos:string[][];maxNodes:number};
 }
 
 export type WasmHistoryAction={action:"check"|"call"|"fold"|"allin"}|{action:"bet"|"raise";size:Fraction};
-export interface WasmSolveRequest { board:string;hero:string;oopRange:string;ipRange:string;pot:number;stacks:[number,number];iterations:number;betSizes:Fraction[][];maxRaises:number;history:WasmHistoryAction[];betSizesByStreet?:{river?:Fraction[][]};allinPotRatio?:number;rake?:{percent:number;capChips:number};timeBudgetMs?:number;iterationCostNs?:number; }
+export interface WasmSolveRequest { board:string;hero:string;oopRange:string;ipRange:string;pot:number;stacks:[number,number];iterations:number;betSizes:Fraction[][];maxRaises:number;history:WasmHistoryAction[];betSizesByStreet?:{river?:Fraction[][]};allinPotRatio?:number;rake?:{percent:number;capChips:number};timeBudgetMs?:number;iterationCostNs?:number;export?:{combos:string[];maxNodes:number}; }
 
 export const toChips=(bb:number)=>Math.round(bb*CHIPS_PER_BB);
 const greatestCommonDivisor=(left:number,right:number):number=>right===0?left:greatestCommonDivisor(right,left%right);
@@ -56,11 +58,15 @@ export function cardCodes(codes:string[],expected:number[],label:string){
 
 interface HistoryEncoding { history:WasmHistoryAction[];sizesByDepth:Fraction[][];aggressions:number; }
 
+/** dcfr-solver's chip amount for a pot fraction: round half up (game.rs compute_bet_amount). */
+const solverChips=(size:Fraction,basis:number)=>Math.floor((basis*size[0]+Math.floor(size[1]/2))/size[1]);
+
 /**
  * Mirrors dcfr-solver's sizing: a bet is `fraction * (pot + street bets)`; a raise adds `fraction * potAfterCall`
- * on top of the bet faced. Encoding observed chips as that exact fraction reproduces the node without rounding.
+ * on top of the bet faced. An observed amount the solver already reaches with a base size of that depth is that
+ * node; any other is encoded as its exact fraction, which reproduces the node without rounding.
  */
-function encodeHistory(input:WasmSolveInput,pot:number):HistoryEncoding{
+function encodeHistory(input:WasmSolveInput,pot:number,baseSizes:(depth:number)=>Fraction[]):HistoryEncoding{
   const stacks={oop:toChips(input.stacks.oop),ip:toChips(input.stacks.ip)};
   const bets={oop:0,ip:0};
   const history:WasmHistoryAction[]=[];const sizesByDepth:Fraction[][]=[];let aggressions=0;
@@ -78,7 +84,9 @@ function encodeHistory(input:WasmSolveInput,pot:number):HistoryEncoding{
     if(amount>=stacks[step.role]){history.push({action:"allin"});bets[step.role]=stacks[step.role];continue;}
     const currentPot=pot+bets.oop+bets.ip;
     const toCall=bets[opponent]-bets[step.role];
-    const size=toCall>0?fraction(amount-bets[opponent],currentPot+toCall):fraction(amount,currentPot);
+    const basis=toCall>0?currentPot+toCall:currentPot;
+    const increment=toCall>0?amount-bets[opponent]:amount;
+    const size=baseSizes(depth).find(base=>solverChips(base,basis)===increment)??fraction(increment,basis);
     if(size[0]<=0)throw new Error(`Observed ${step.action} ${step.amount}BB does not exceed the current bet.`);
     // dcfr-solver drops raises whose increment is below the bet faced minus one chip (game.rs min_previous_bet).
     if(toCall>0&&amount-bets[opponent]<bets[opponent]-1)throw new Error(`${step.amount}BB 레이즈는 브라우저 Solver 트리의 최소 레이즈(증분 >= 직전 베팅 ${bets[opponent]/CHIPS_PER_BB}BB)보다 작아 풀 수 없습니다.`);
@@ -101,9 +109,9 @@ const percentFractions=(percents:number[])=>mergeSizes(percents.map(percent=>fra
 export function buildWasmSolveRequest(input:WasmSolveInput):WasmSolveRequest{
   const pot=toChips(input.pot);
   if(!(pot>0)||!(input.stacks.oop>0)||!(input.stacks.ip>0))throw new Error("Pot and stacks must be positive.");
-  const {history,sizesByDepth,aggressions}=encodeHistory(input,pot);
   const baseBet=input.betPercent.map(percent=>fraction(Math.round(percent),100));
   const baseRaise=input.raisePercent.map(percent=>fraction(Math.round(percent),100));
+  const {history,sizesByDepth,aggressions}=encodeHistory(input,pot,depth=>depth===0?baseBet:baseRaise);
   const depthCount=Math.max(2,sizesByDepth.length);
   const betSizes=Array.from({length:depthCount},(_,depth)=>mergeSizes(depth===0?baseBet:baseRaise,sizesByDepth[depth]));
   if(input.laterStreets?.river&&input.board.length!==4)throw new Error("River sizes apply only to a turn solve.");
@@ -124,24 +132,40 @@ export function buildWasmSolveRequest(input:WasmSolveInput):WasmSolveRequest{
     ...(input.rake&&hasRake(input.rake)?{rake:{percent:input.rake.percent,capChips:Math.max(1,toChips(input.rake.capBb))}}:{}),
     ...(input.timeBudgetMs===undefined?{}:{timeBudgetMs:Math.round(input.timeBudgetMs)}),
     ...(input.iterationCostNs===undefined?{}:{iterationCostNs:input.iterationCostNs}),
+    ...(input.exportStreet?{export:{combos:input.exportStreet.combos.map(cards=>cardCodes(cards,[2],"Export")),maxNodes:input.exportStreet.maxNodes}}:{}),
   };
 }
 
-export type WasmSolveResponse={ok:true;result:{source:string;player:Role;best_action:string;exploitability:number|null;heroUnreached?:boolean;iterations?:number;stoppedBy?:"deadline"|"iterations";elapsedMs?:number|null;workUnits?:number;strategy:{action:string;frequency:number;evChips:number}[];details?:{action:string;label:string;frequency:number;evChips:number}[]}}|{ok:false;error:string};
+/** One combo's answer at a node: what dcfr-core reports for the hero at the requested node. */
+interface WasmNodeAnswer { best_action:string;heroUnreached?:boolean;strategy:{action:string;frequency:number;evChips:number}[];details?:{action:string;label:string;frequency:number;evChips:number}[]; }
+/** A later decision of the solved street: `steps` continue the request's history; answers are keyed by combo ("AhKd"). */
+export interface WasmStreetNode { steps:WasmHistoryAction[];player:Role;answers:Record<string,WasmNodeAnswer>; }
+export type WasmSolveResponse={ok:true;result:WasmNodeAnswer&{source:string;player:Role;exploitability:number|null;iterations?:number;stoppedBy?:"deadline"|"iterations";elapsedMs?:number|null;workUnits?:number;streetNodes?:WasmStreetNode[]}}|{ok:false;error:string};
+/** A street node in normalized form: each answer is normalized solver JSON (EV in BB), as for the requested node. */
+export interface StreetNodeAnswers { steps:WasmHistoryAction[];answers:Record<string,string>; }
+
+type SolveSummary=Extract<WasmSolveResponse,{ok:true}>["result"];
+function normalizedAnswer(summary:SolveSummary,answer:WasmNodeAnswer){
+  return {
+    source:summary.source==="dcfr-native"?"dcfr-native":"dcfr-wasm",
+    strategy:answer.strategy.map(item=>({action:item.action,frequency:item.frequency,ev:item.evChips/CHIPS_PER_BB})),
+    // Per-size rows ("bet 33%", "allin"): unlike the grouped strategy, an unplayed size still carries its own EV.
+    ...(answer.details?{details:answer.details.map(item=>({action:item.action,label:item.label,frequency:item.frequency,ev:item.evChips/CHIPS_PER_BB}))}:{}),
+    best_action:answer.best_action,
+    // Omitted when the solver skipped the extra traversal to stay within its time budget.
+    ...(typeof summary.exploitability==="number"?{exploitability:summary.exploitability}:{}),
+    iterations:summary.iterations,stoppedBy:summary.stoppedBy,workUnits:summary.workUnits,
+    ...(answer.heroUnreached?{note:"균형 전략에서 Hero 핸드는 이 라인에 도달하지 않습니다. 빈도 대신 EV가 가장 높은 액션을 표시합니다."}:{}),
+  };
+}
 
 /** Converts a dcfr-core envelope (wasm or native adapter) to RangeLab's normalized solver JSON with EV in BB. */
 export function wasmResponseToSolverJson(response:WasmSolveResponse){
   if(!response.ok)throw new Error(`In-browser solver: ${response.error}`);
   const {result}=response;
-  return JSON.stringify({
-    source:result.source==="dcfr-native"?"dcfr-native":"dcfr-wasm",
-    strategy:result.strategy.map(item=>({action:item.action,frequency:item.frequency,ev:item.evChips/CHIPS_PER_BB})),
-    // Per-size rows ("bet 33%", "allin"): unlike the grouped strategy, an unplayed size still carries its own EV.
-    ...(result.details?{details:result.details.map(item=>({action:item.action,label:item.label,frequency:item.frequency,ev:item.evChips/CHIPS_PER_BB}))}:{}),
-    best_action:result.best_action,
-    // Omitted when the solver skipped the extra traversal to stay within its time budget.
-    ...(typeof result.exploitability==="number"?{exploitability:result.exploitability}:{}),
-    iterations:result.iterations,stoppedBy:result.stoppedBy,workUnits:result.workUnits,
-    ...(result.heroUnreached?{note:"균형 전략에서 Hero 핸드는 이 라인에 도달하지 않습니다. 빈도 대신 EV가 가장 높은 액션을 표시합니다."}:{}),
-  });
+  const streetNodes=result.streetNodes?.map((node):StreetNodeAnswers=>({
+    steps:node.steps,
+    answers:Object.fromEntries(Object.entries(node.answers).map(([combo,answer])=>[combo,JSON.stringify(normalizedAnswer(result,answer))])),
+  }));
+  return JSON.stringify({...normalizedAnswer(result,result),...(streetNodes?{streetNodes}:{})});
 }
