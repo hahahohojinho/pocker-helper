@@ -207,7 +207,7 @@ export default function TableHelperV2(){
     setValidationMessage("");
   }
 
-  if(!tableSize)return <main className="lobby-shell"><div className="lobby-brand">RANGE<span>LAB</span></div><section className="lobby-card"><p className="eyebrow">Choose your table</p><h1>테이블을<br/>선택하세요.</h1><p className="lobby-description">인원에 맞춰 좌석과 포지션, 액션 순서를 구성합니다. 혼자 모든 좌석을 플레이하려면 <Link href="/self-play">셀프 플레이</Link>.</p><div className="table-choices">{([6,8] as const).map(size=><button key={size} onClick={()=>enter(size)}><span className="mini-table"><i/><i/><i/><i/><i/><i/>{size===8&&<><i/><i/></>}</span><b>{size}-MAX</b><small>{size}인 테이블</small><em>입장하기 →</em></button>)}</div></section></main>;
+  if(!tableSize)return <main className="lobby-shell"><div className="lobby-brand">RANGE<span>LAB</span></div><section className="lobby-card"><p className="eyebrow">Choose your table</p><h1>테이블을<br/>선택하세요.</h1><p className="lobby-description">인원에 맞춰 좌석과 포지션, 액션 순서를 구성합니다. 혼자 모든 좌석을 플레이하려면 <Link href="/self-play">셀프 플레이</Link>, CPU와 한 핸드씩 코치 받으며 연습하려면 <Link href="/solo">솔로 연습</Link>.</p><div className="table-choices">{([6,8] as const).map(size=><button key={size} onClick={()=>enter(size)}><span className="mini-table"><i/><i/><i/><i/><i/><i/>{size===8&&<><i/><i/></>}</span><b>{size}-MAX</b><small>{size}인 테이블</small><em>입장하기 →</em></button>)}</div></section></main>;
 
   return <main className="game-shell v2">
     <header className="game-header"><div className="brand">RANGE<span>LAB</span></div><div className="game-title"><b>{tableSize}-MAX · PREFLOP</b><span>ACTION BUILDER</span></div><button className="leave-button" onClick={()=>setTableSize(null)}>테이블 나가기</button></header>

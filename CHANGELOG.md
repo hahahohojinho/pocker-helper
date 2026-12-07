@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased - feat/solo-study-coach (2026-12-04)
+
+### Solo study: hero vs a CPU table, with a live coach (`/solo`)
+- New mode beside the action builder (`/`) and hot-seat self play (`/self-play`): the hero picks a position (2-6 players, any stack) and plays one hand at a time against CPU seats, then reviews it. The hand engine, sizing, settlement and advice runner are the self-play ones, so rules and level of approximation stay identical across modes.
+- CPU seats: preflop samples the solved pack's fold/passive/aggressive frequencies (RFI dataset, then `baseline-v1`, when the spot is not in a pack); postflop plays one street off equity against the other seats' public ranges and the pot odds, with value/raise frequencies. It is a heuristic, so it is labelled `CPU BASELINE · NOT GTO`. Seed-derived randomness makes a hand and its CPU actions replay exactly, which is what undo relies on.
+- Coach: on every hero decision the card shows the recommended action, per-action frequencies/EVs, pot odds, estimated equity against inferred ranges, and a short Korean read. Preflop answers keep their source (`SOLVED PACK` / `LICENSED DATASET` / `ACTION BASELINE · NOT GTO`); postflop uses the existing runner, so heads-up DCFR, 3-way CFR and `MODEL EV` are labelled as what actually ran. Equity and price appear immediately; the solver answer replaces "계산 중" when it lands.
+- Grading: preflop by the share of the strategy that plays the chosen line (packs carry no EV), postflop by EV loss against the best solved option. Each decision appears in "내 선택 vs 코치" as soon as it is made and is filled in when its solve arrives; the hand summary counts good/mixed/mistake and sums EV loss.
+- Refactor: `playing-card.tsx` and the action dock moved from `src/app/self-play/` to `src/app/` (`PlayDock`) so both table modes share them; `rangesAndEquity`/`widenRange` in `model-advice.ts` are exported with an optional sample size for the CPU's cheaper equity checks.
+- Tests: layout/seating, rewind-to-hero, CPU legality across full hands for 2-6 players (legal actions, chip conservation, replay determinism), frequency sampling for AA/72o, pot odds/coach text/grading/review totals, and server renders of the setup screen, coach card and review list. `npm test` 470 passed, `npm run lint`/`npm run build` clean.
+- Not done: no browser end-to-end run of a played hand (the sandbox has no browser access to the dev server), and the CPU does not solve postflop spots (by design: cost). The `deadline.rs` timer test is a Rust test outside `npm test` and was not run here.
+
 ## Unreleased - fix/flop-library-loading (2026-11-27)
 
 ### Stage 2 tree reduction measured and rejected (2026-11-28)
