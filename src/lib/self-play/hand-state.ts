@@ -1,7 +1,7 @@
 import type { PlayerAction, PlayerActionType } from "../game-state";
 import type { Position } from "../preflop";
 import { availableActions, bettingAmounts, deriveBettingState, nextPosition, positionOrder, validatePreflopAction, type BettingState } from "../preflop-machine";
-import { postflopOrder, type PostflopAction, type PostflopActionType } from "../postflop-machine";
+import { headsUpPostflopOrder, postflopOrder, type PostflopAction, type PostflopActionType } from "../postflop-machine";
 import { availablePostflopActions, buildPostflopContext, nextPostflopActor, validatePostflopActionV2, type PostflopContext } from "../postflop-hand-state";
 import { TABLE_SLOT_POSITIONS } from "../profiling/hand-record";
 import { dealHand } from "./deck";
@@ -61,13 +61,16 @@ export type HandTurn =
   | { kind: "postflop"; street: PostflopStreet; seat: number; position: Position; allowed: PostflopActionType[]; context: PostflopContext }
   | { kind: "over"; street: "preflop" | PostflopStreet; showdown: boolean; liveSeats: number[] };
 
+/** Two players play heads-up rules: the SB slot is the button and acts last after the flop. */
+export const isHeadsUp = (hand: SelfPlayHand) => hand.seatPlayer.filter(player => player !== null).length === 2;
+
 export const preflopState = (hand: SelfPlayHand): BettingState => deriveBettingState(hand.preflop, SLOT_POSITIONS, hand.startStacks);
 
 /** Everything the postflop engine needs; the same derivation as the hand replay. */
 export function postflopSetup(hand: SelfPlayHand) {
   const state = preflopState(hand);
   const activeSeats = SLOT_POSITIONS.map((_, seat) => seat).filter(seat => !state.foldedSeats.has(seat));
-  const order = postflopOrder(SLOT_POSITIONS, new Set([...state.foldedSeats, ...state.allInSeats]));
+  const order = (isHeadsUp(hand) ? headsUpPostflopOrder : postflopOrder)(SLOT_POSITIONS, new Set([...state.foldedSeats, ...state.allInSeats]));
   const initialRemaining = hand.startStacks.map((stack, seat) => Math.max(0, stack - (state.contributions.get(seat) ?? 0)));
   const contextAt = (street: PostflopStreet, actions: PostflopAction[] = hand.postflop) =>
     buildPostflopContext({ actions, street, seats: activeSeats, initialRemaining, initialPot: state.pot });

@@ -3,7 +3,7 @@ import { comboToClass, type HandRecordV1 } from "../profiling/hand-record";
 import { bestHolders, replayHandRecord, type HandEnd } from "../profiling/hand-replay";
 import { settleHand } from "../profiling/settle";
 import type { RakeSetting } from "../table-config";
-import { handTurn, visibleBoard, type SelfPlayHand } from "./hand-state";
+import { handTurn, isHeadsUp, visibleBoard, type SelfPlayHand } from "./hand-state";
 
 export type HandResult =
   | { ok: true; record: HandRecordV1; end: HandEnd; winners: number[]; payouts: number[]; stacks: number[]; rake: number }
@@ -25,7 +25,7 @@ export function finishHand(hand: SelfPlayHand, rake: RakeSetting, playedAt = new
     holeCards: Object.fromEntries(hand.holeCards.flatMap((cards, seat) => cards ? [[seat, cards]] : [])),
   };
   const draft = buildHandRecord({ ...base, winners: turn.liveSeats });
-  const replay = replayHandRecord(draft, { checkWinners: false });
+  const replay = replayHandRecord(draft, { checkWinners: false, headsUp: isHeadsUp(hand) });
   if (!replay.ok) return { ok: false, message: replay.message };
   if (!replay.end.finished) return { ok: false, message: replay.end.pending };
   const best = replay.end.showdown ? bestHolders(draft, replay.end.liveSeats) : replay.end.liveSeats;

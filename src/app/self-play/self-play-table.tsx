@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { bucketOrder, loadPreflopPack } from "@/lib/preflop-packs";
 import { createSeed } from "@/lib/self-play/deck";
-import { applyAction, canUndo, committedBySeat, createHand, handTurn, MAX_PLAYERS, MIN_PLAYERS, SLOT_POSITIONS, undoAction, visibleBoard, type SelfPlayHand } from "@/lib/self-play/hand-state";
+import { applyAction, canUndo, committedBySeat, createHand, handTurn, isHeadsUp, MAX_PLAYERS, MIN_PLAYERS, SLOT_POSITIONS, undoAction, visibleBoard, type SelfPlayHand } from "@/lib/self-play/hand-state";
 import { gradePreflop, preflopAdvice } from "@/lib/self-play/preflop-advice";
 import { spotFor, type SolveSpot } from "./advice-runner";
 import { carryStacks, finishHand } from "@/lib/self-play/settlement";
@@ -101,12 +101,16 @@ export default function SelfPlayTable() {
   const board = visibleBoard(hand, turn);
   const decisionPoint = `${session.handNo}:${hand.preflop.length}:${hand.postflop.length}`;
   const adviceRevealed = !adviceFirst || adviceShownFor === decisionPoint;
+  const headsUp = isHeadsUp(hand);
+  // Heads-up the small blind is the button.
+  const buttonPosition = headsUp ? "SB" : "BTN";
   const postflopNotes = [
-    ...(session.stacks.length === 2 ? ["APPROX HU: 2인은 6-max SB vs BB로 근사합니다 (SB가 포스트플랍 선행동)."] : []),
+    ...(headsUp ? ["APPROX HU: 포스트플랍 순서는 헤즈업 규칙(BB 선행동, 버튼=SB 후행동)이지만 레인지는 6-max SB vs BB 프리플랍에서 추정합니다."] : []),
     ...(solver.capability?.native === false ? ["네이티브 솔버가 없어 헤즈업은 브라우저에서 계산합니다 (느리고 트리가 단순합니다)."] : []),
   ];
   // Fewer than six players fill the 6-max slots from the blinds outward; the empty early seats are folds in the pack.
-  const preflopNote = session.stacks.length < 6 ? `APPROX TABLE: ${session.stacks.length}인 테이블을 6-max 팩에 앞 좌석 폴드로 대입합니다.` : null;
+  const preflopNote = headsUp ? "APPROX HU PREFLOP: 헤즈업 프리플랍은 6-max SB vs BB 팩으로 근사합니다 (실제 헤즈업보다 좁은 레인지)."
+    : session.stacks.length < 6 ? `APPROX TABLE: ${session.stacks.length}인 테이블을 6-max 팩에 앞 좌석 폴드로 대입합니다.` : null;
 
   function act(type: ActionType, amount: number) {
     if (!session || !turn || turn.kind === "over") return;
@@ -156,7 +160,7 @@ export default function SelfPlayTable() {
             return <div key={seat} className={`seat sp-seat ${seat === actingSeat ? "current-turn hero" : ""} ${folded ? "fold" : ""} ${winner ? "sp-winner" : ""}`} style={{ left: `${point.left}%`, top: `${point.top}%` }}>
               <span className="seat-info"><b>P{player + 1} · {SLOT_POSITIONS[seat]}</b><small>{(hand.startStacks[seat] - committed[seat]).toFixed(2)}BB{committed[seat] > 0 ? ` · 투입 ${committed[seat]}` : ""}</small>
                 <span className="sp-hole">{cards.map(card => <PlayingCard key={card} code={card} hidden={!showCards(seat)} />)}</span></span>
-              {SLOT_POSITIONS[seat] === "BTN" && <i className="dealer">D</i>}
+              {SLOT_POSITIONS[seat] === buttonPosition && <i className="dealer">D</i>}
             </div>;
           })}
         </div>

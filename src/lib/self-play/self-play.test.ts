@@ -72,7 +72,8 @@ describe("hand flow", () => {
   it("plays a heads-up hand street by street to a showdown and conserves chips", () => {
     let hand = createHand({ seed: 11, handNo: 0, stacks: [100, 100] });
     hand = play(hand, [["limp", 1], ["check", 0]]);
-    expect(handTurn(hand)).toMatchObject({ kind: "postflop", street: "flop", position: "SB" });
+    // Heads-up rules: the SB (button) acts first preflop and last after the flop.
+    expect(handTurn(hand)).toMatchObject({ kind: "postflop", street: "flop", position: "BB" });
     expect(visibleBoard(hand)).toEqual(hand.board.slice(0, 3));
     hand = play(hand, [["check", 0], ["bet", 1], ["call", 1]]);
     expect(handTurn(hand)).toMatchObject({ kind: "postflop", street: "turn" });
@@ -83,6 +84,10 @@ describe("hand flow", () => {
     if (!result.ok) throw new Error(result.message);
     expect(sum(result.stacks)).toBe(600);
     expect(result.payouts.reduce((total, value) => total + value, 0)).toBeCloseTo(4, 10);
+  });
+  it("keeps the 6-max order when only the blinds are left at a bigger table", () => {
+    const hand = play(createHand({ seed: 11, handNo: 0, stacks: [100, 100, 100] }), [["fold", 0], ["limp", 1], ["check", 0]]);
+    expect(handTurn(hand)).toMatchObject({ kind: "postflop", street: "flop", position: "SB" });
   });
   it("runs the board out after a preflop all-in and call", () => {
     const hand = play(createHand({ seed: 5, handNo: 0, stacks: [40, 100] }), [["open", 40], ["call", 40]]);
@@ -128,9 +133,10 @@ describe("sizing", () => {
     expect(preflopRaisePresets("call", hand.preflop, turn.amounts, false)).toEqual([]);
   });
   it("sizes postflop bets from the pot and never above the stack", () => {
-    const hand = play(createHand({ seed: 9, handNo: 0, stacks: [3, 100] }), [["limp", 1], ["check", 0]]);
+    const hand = play(createHand({ seed: 9, handNo: 0, stacks: [3, 100] }), [["limp", 1], ["check", 0], ["check", 0]]);
     const turn = handTurn(hand);
-    if (turn.kind !== "postflop") throw new Error("expected postflop");
+    // The BB checked; the 3BB small blind (the button) bets.
+    if (turn.kind !== "postflop" || turn.position !== "SB") throw new Error("expected the SB postflop");
     const bets = postflopPresets("bet", turn.context, turn.seat);
     expect(bets.map(preset => preset.amount)).toEqual([0.66, 1, 1.5, 2]);
     expect(bets.at(-1)).toEqual({ label: "All-in", amount: 2 });
