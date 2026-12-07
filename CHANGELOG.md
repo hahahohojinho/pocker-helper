@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - master (2026-12-07)
+
+### MODEL EV: re-raises and tighter bettor ranges
+- Measured MODEL EV against the native 3-way solver on 3-way turn/river spots: it agreed on the top action 68% of the time and its picks gave up 26.6 bb over 120 spots, almost all from raising into a bet (no re-raise in the model, bettor ranges barely narrowed by the bet).
+- Opponents now re-raise all in with combos at 60%+ equity against the bettor's range; the hero calls that only when it pays. Self play also narrows a bettor's range more for its bets on the current street.
+- After: 82% agreement and 10.6 bb on the same spots; 79% and 8.8 bb (was 64%, 24.6 bb) on 76 new spots. The postflop panel gets the re-raise branch (assumption text "올인 리레이즈 N%").
+- Why 0.6: 0.55-0.6 scored best, 0.7 lost about half the gain, 0.8 almost all of it.
+
 ## Unreleased - feat/self-play-hu-cache (2026-12-07)
 
 ### Merged into master with flop-library-loading and solo-study-coach (2026-12-07)

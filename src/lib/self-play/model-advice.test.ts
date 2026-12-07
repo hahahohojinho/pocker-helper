@@ -39,6 +39,18 @@ describe("modelAdvice", () => {
   }, 20_000);
 });
 
+describe("modelAdvice against the 3-way solver", () => {
+  it("does not raise a weak pair into a bet with a player behind (seed 118: solver folds 84%, raise -3.4 bb)", () => {
+    // BTN opens, the blinds call; checked flop; on the turn the SB checks, the BB bets half pot, BTN holds 9-5 on T-9-2-7.
+    const hand = play(createHand({ seed: 118, handNo: 0, stacks: [100, 100, 100] }), [["open", 2.5], ["call", 2.5], ["call", 2.5], ["check", 0], ["check", 0], ["check", 0], ["check", 0], ["bet", 3.75]]);
+    const turn = postflopTurn(hand);
+    expect(hand.holeCards[turn.seat]!.join("")).toBe("5h9h");
+    const advice = modelAdvice(hand, turn, hand.holeCards[turn.seat]!);
+    expect(advice.result.bestAction).not.toBe("raise");
+    expect(advice.note).toContain("리레이즈");
+  }, 20_000);
+});
+
 describe("multiwayRequest", () => {
   // BTN limps, SB completes, BB checks; everyone checks the flop: a 3-way turn with the SB first to act.
   const threeWayTurn = () => play(createHand({ seed: 8, handNo: 0, stacks: [100, 100, 100] }), [["limp", 1], ["limp", 1], ["check", 0], ["check", 0], ["check", 0], ["check", 0]]);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aggressionSizing, defaultFoldEquity, estimateActionEvs } from "./decision-ev";
 import { comboEquitiesVsRange, parseWeightedRange, type ComboEquity } from "./range-equity";
-import { callingRangeAt, foldShareAt, needsCalledEquity, opponentComboEquities, rangeFoldsAt, requiredCallEquity } from "./range-folds";
+import { callingRangeAt, foldShareAt, needsCalledEquity, opponentComboEquities, reraiseBranch, rangeFoldsAt, requiredCallEquity } from "./range-folds";
 
 const combo = (cards: [string, string], equity: number, weight = 1): ComboEquity => ({ cards, weight, equity });
 
@@ -38,7 +38,7 @@ describe("range fold helpers", () => {
     const small = rangeFoldsAt(combos, ranges, { pot: 10, heroRisk: 3, villainCall: 3, foldable: [true] });
     const big = rangeFoldsAt(combos, ranges, { pot: 10, heroRisk: 20, villainCall: 20, foldable: [true] });
     expect(big.folds[0]).toBeGreaterThan(small.folds[0]);
-    expect(rangeFoldsAt(combos, ranges, { pot: 10, heroRisk: 20, villainCall: 20, foldable: [false] })).toEqual({ folds: [0], calling: ranges });
+    expect(rangeFoldsAt(combos, ranges, { pot: 10, heroRisk: 20, villainCall: 20, foldable: [false] })).toMatchObject({ folds: [0], calling: ranges, reraises: [0] });
   });
 
   it("needs caller-specific equity whenever someone calls and someone folds", () => {
@@ -53,6 +53,40 @@ describe("range fold helpers", () => {
     // Pot 10, bet 30, caller has 5 behind: it risks 5 to win 10 + 5, needing 25%; the full bet would need 30/70.
     expect(rangeFoldsAt(combos, ["AA"], { pot: 10, heroRisk: 30, villainCall: 30, foldable: [true], callCaps: [5] }).folds).toEqual([0]);
     expect(rangeFoldsAt(combos, ["AA"], { pot: 10, heroRisk: 30, villainCall: 30, foldable: [true] }).folds).toEqual([1]);
+  });
+
+  it("splits continuing combos into callers and all-in re-raisers", () => {
+    const combos = [[combo(["As", "Ah"], 0.9), combo(["Kd", "Kc"], 0.5), combo(["7c", "2d"], 0.1, 2)]];
+    const fit = rangeFoldsAt(combos, ["AA,KK,72o"], { pot: 10, heroRisk: 5, villainCall: 5, foldable: [true], callCaps: [50], reraiseAt: 0.6 });
+    expect(fit.folds[0]).toBeCloseTo(0.5);
+    expect(fit.reraises[0]).toBeCloseTo(0.25);
+    expect(fit.calling[0]).toBe("KdKc:1");
+    expect(fit.reraiseRanges[0]).toBe("AsAh:1");
+    expect(fit.foldsIfNoReraise[0]).toBeCloseTo(2 / 3);
+    // An all-in bet cannot be re-raised: the strong combos just call.
+    const allIn = rangeFoldsAt(combos, ["AA,KK,72o"], { pot: 10, heroRisk: 50, villainCall: 50, foldable: [true], callCaps: [50], reraiseAt: 0.6 });
+    expect(allIn.reraises[0]).toBe(0);
+    // Nor can a short hero's all-in bet, even when the opponent has chips left behind.
+    const shortHero = rangeFoldsAt(combos, ["AA,KK,72o"], { pot: 10, heroRisk: 20, villainCall: 20, foldable: [true], callCaps: [80], reraiseAt: 0.6, maxCommitment: 20, currentBet: 0 });
+    expect(shortHero.reraises[0]).toBe(0);
+  });
+
+  it("folds exactly when nothing is left between the call price and the re-raise line", () => {
+    // 0.3 folds, 0.7 re-raises, nobody just calls: 1 - 0.7 rounds to 0.30000000000000004.
+    const combos = [[combo(["7c", "2d"], 0.1, 0.3), combo(["As", "Ah"], 0.9, 0.7)]];
+    const fit = rangeFoldsAt(combos, ["72o,AA"], { pot: 10, heroRisk: 5, villainCall: 5, foldable: [true], callCaps: [50], reraiseAt: 0.6 });
+    expect(fit.calling[0]).toBe("");
+    expect(fit.foldsIfNoReraise[0]).toBe(1);
+  });
+
+  it("folds to a re-raise it cannot call and calls one it beats", () => {
+    const spot = { pot: 10, heroRisk: 5, heroCommitted: 0, currentBet: 0, maxCommitment: 100, owed: [0], callCaps: [100], reraises: [0.2] };
+    const weak = reraiseBranch({ ...spot, reraiseEquities: [0.1] });
+    expect(weak.none).toBeCloseTo(0.8);
+    expect(weak.ev).toBeCloseTo(0.2 * -5);
+    // 60% against the shove: 0.6 * (10 + 100 + 100) - 100 = 26 per re-raise.
+    expect(reraiseBranch({ ...spot, reraiseEquities: [0.6] }).ev).toBeCloseTo(0.2 * 26);
+    expect(reraiseBranch({ ...spot, reraises: [0], reraiseEquities: [null] })).toEqual({ none: 1, ev: 0 });
   });
 
   it("returns null when a range cannot be valued", () => {

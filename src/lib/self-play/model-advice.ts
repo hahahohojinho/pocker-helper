@@ -3,7 +3,7 @@ import { aggressionSizing, defaultFoldEquity, estimateActionEvs } from "../decis
 import { defaultMultiwayFolds } from "../multiway-ev";
 import { postflopOrder, type PostflopActionType } from "../postflop-machine";
 import { calculateRangeEquity } from "../range-equity";
-import { needsCalledEquity, opponentComboEquities, rangeFoldsAt } from "../range-folds";
+import { needsCalledEquity, opponentComboEquities, rangeFoldsAt, RERAISE_EQUITY, reraiseBranch, reraiseEquities } from "../range-folds";
 import { conditionRangeOnPostflop, inferRangeFromPreflop } from "../range-model";
 import { buildMultiwaySolveRequest, MULTIWAY_MAX_PLAYERS, streetStartPotLayers, type MultiwaySolveRequest } from "../wasm-solver/multiway-request";
 import { getSolverPreset } from "../solver-presets";
@@ -44,6 +44,13 @@ export function rangesAndEquity(hole: string[], board: string[], ranges: string[
 }
 
 /**
+ * A seat's bets and raises on this street. The model counts them twice: the one-pass conditioning keeps a bettor's
+ * range close to its whole range, and the measured 3-way spots matched the solver better with the extra pass.
+ */
+const streetAggression = (turn: PostflopTurn, seat: number) =>
+  turn.context.actions.filter(action => action.seat === seat && (action.type === "bet" || action.type === "raise")).map(action => action.type);
+
+/**
  * A seat's range now: preflop inference conditioned on all of its postflop actions so far (public only), plus
  * `next` (the action being valued, so the opponents see the bettor's range after the bet).
  */
@@ -74,7 +81,7 @@ export function modelAdvice(hand: SelfPlayHand, turn: PostflopTurn, actorHole: r
   const board = hand.board.slice(0, BOARD_COUNT[turn.street]);
   const hole = [...actorHole];
   const opponents = postflopSetup(hand).activeSeats.filter(other => other !== seat && !context.foldedSeats.has(other));
-  const { ranges, equity, widened } = rangesAndEquity(hole, board, opponents.map(other => currentRange(hand, turn, other)));
+  const { ranges, equity, widened } = rangesAndEquity(hole, board, opponents.map(other => currentRange(hand, turn, other, streetAggression(turn, other))));
   const heroCommitted = context.contributions.get(seat) ?? 0;
   const toCall = Math.max(0, context.currentBet - heroCommitted);
   const stack = context.remainingAtStart[seat] ?? 0;
@@ -91,14 +98,17 @@ export function modelAdvice(hand: SelfPlayHand, turn: PostflopTurn, actorHole: r
   const sized = canRaise ? postflopPresets(aggressive, context, seat).flatMap(preset => {
     const sizing = { ...base, betSize: preset.amount };
     const chips = aggressionSizing(sizing);
-    const fit = chips && comboEquities ? rangeFoldsAt(comboEquities, ranges, { pot: context.pot, ...chips, foldable, callCaps, owed }) : null;
-    const folds = fit?.folds ?? defaultMultiwayFolds(defaultFoldEquity(sizing), foldable);
+    const fit = chips && comboEquities ? rangeFoldsAt(comboEquities, ranges, { pot: context.pot, ...chips, foldable, callCaps, owed, reraiseAt: RERAISE_EQUITY, maxCommitment, currentBet: context.currentBet }) : null;
+    // The bet is valued as "nobody re-raises" (folds and callers from the rest of each range) plus the re-raise branch.
+    const folds = fit ? fit.foldsIfNoReraise : defaultMultiwayFolds(defaultFoldEquity(sizing), foldable);
+    const branch = fit && chips ? reraiseBranch({ pot: context.pot, heroRisk: chips.heroRisk, heroCommitted, currentBet: context.currentBet, maxCommitment, owed, callCaps,
+      reraises: fit.reraises, reraiseEquities: reraiseEquities(hole, board, fit.reraiseRanges) }) : { none: 1, ev: 0 };
     const iterations = opponents.length > 1 ? MULTIWAY_SUBSET_ITERATIONS : HEADS_UP_CALLED_ITERATIONS;
     // Equity when called: callers keep their stronger hands, so betting is not valued against the whole range.
     const calledEquities = needsCalledEquity(folds) ? calledEquitiesOrNone(hole, board, ranges, folds, iterations, undefined, fit?.calling) : undefined;
     const rangeFolds = fit ? { foldEquities: folds, foldSource: "레인지 기준" } : {};
     const row = estimateActionEvs({ ...sizing, ...rangeFolds, ...(calledEquities ? { calledEquities } : {}) }).find(item => item.action === aggressive);
-    return row ? [{ action: aggressive, label: `${aggressive} ${preset.label}`, amount: preset.amount, frequency: 0, ev: row.ev }] : [];
+    return row ? [{ action: aggressive, label: `${aggressive} ${preset.label}`, amount: preset.amount, frequency: 0, ev: Math.round((branch.none * row.ev + branch.ev) * 100) / 100 }] : [];
   }) : [];
   const allowedPassive = passive.filter(row => turn.allowed.includes(row.action as PostflopActionType));
   const details: SizeDetail[] = [...allowedPassive.map(row => ({ action: row.action as PostflopActionType, label: row.action, frequency: 0, ev: row.ev })), ...sized];
@@ -115,7 +125,7 @@ export function modelAdvice(hand: SelfPlayHand, turn: PostflopTurn, actorHole: r
 
 function foldNote(canRaise: boolean, rangeBased: boolean) {
   if (!canRaise) return "베팅 불가";
-  return rangeBased ? "상대는 베팅 후 레인지 대비 equity가 콜 가격에 못 미치는 핸드를 폴드" : "상대는 사이즈별 break-even 비율로 폴드(레인지 계산 불가)";
+  return rangeBased ? "상대는 베팅 후 레인지 대비 equity가 콜 가격에 못 미치는 핸드를 폴드, 강한 핸드는 올인 리레이즈" : "상대는 사이즈별 break-even 비율로 폴드(레인지 계산 불가)";
 }
 
 /** 3-way turn or river request for the native multiway solver; null when the street did not start 3-handed. */
