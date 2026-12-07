@@ -22,11 +22,14 @@ export interface ActionEvInput {
   owed?:readonly number[];
   /** Opponents who still act after a hero call (overcalls and squeezes are not modeled). */
   playersBehind?:number;
+  /** Where explicit `foldEquities` come from, for the assumption text (default "지정값"). */
+  foldSource?:string;
 }
 
-interface AggressionSizing { heroRisk:number;villainCall:number; }
+export interface AggressionSizing { heroRisk:number;villainCall:number; }
 
-function aggressionSizing(input:Pick<ActionEvInput,"toCall"|"betSize"|"heroCommitted"|"maxCommitment">):AggressionSizing|null{
+/** Chips the hero adds with this bet or raise, and what an opponent adds beyond the current bet to call it. */
+export function aggressionSizing(input:Pick<ActionEvInput,"toCall"|"betSize"|"heroCommitted"|"maxCommitment">):AggressionSizing|null{
   const heroCommitted=Math.max(0,input.heroCommitted??0);
   const currentBet=heroCommitted+Math.max(0,input.toCall);
   const betSize=Math.min(input.betSize,input.maxCommitment??Number.POSITIVE_INFINITY);
@@ -73,7 +76,7 @@ function betEstimate(input:ActionEvInput,sizing:AggressionSizing,equity:number):
   const equities=input.calledEquities??{byKey:new Map<string,number>(),everyone:calledEquity*100};
   const result=multiwayBetEv({pot:input.pot,heroRisk:sizing.heroRisk,villainCall:sizing.villainCall,folds,callCaps:input.callCaps,owed:input.owed,equities});
   const explicitFolds=input.foldEquities!==undefined||(folds.length===1&&input.foldEquity!==undefined);
-  const foldSource=explicitFolds?"지정값":"break-even 기준";
+  const foldSource=explicitFolds?input.foldSource??"지정값":"break-even 기준";
   const calledSource=input.calledEquities?"콜 조합별 Equity":input.equityWhenCalled===undefined?"전체 레인지 Equity(낙관적)":`콜 레인지 Equity ${percent(calledEquity)}%`;
   const action=input.toCall>0?"raise":"bet";
   if(folds.length===1)return {action,ev:result.ev,assumption:`MODEL · 상대 Fold ${percent(folds[0])}%(${foldSource}) · ${calledSource}`};

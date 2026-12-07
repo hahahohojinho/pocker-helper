@@ -98,3 +98,42 @@ export function calculateRangeEquity(heroCodes:string[],boardCodes:string[],rang
   const mean=equityUnits/completed;const marginOfError=Math.round(1.96*Math.sqrt(Math.max(0,squaredUnits/completed-mean*mean)/completed)*1000)/10;
   return {win:percent(wins),tie:percent(ties),loss:percent(losses),equity:percent(equityUnits),iterations:completed,marginOfError,seed,mode:"weighted-range",availableCombos:filteredCounts};
 }
+
+export interface ComboEquity { cards:[string,string];weight:number;equity:number; }
+/** Deals per combo bounds: fewer is noise, more is wasted once the total budget is spread over a wide range. */
+const MIN_COMBO_SAMPLES=4;
+const MAX_COMBO_SAMPLES=64;
+
+/**
+ * Each combo of `rangeText` with its equity (0-1) against `opponentRangeText` on this board: an opponent combo and
+ * the rest of the board are dealt about `budget / combos` times per combo. Combos that touch the board or
+ * `deadCodes` (cards known not to be in this range) are left out; the opponent's range only avoids the board and
+ * the combo itself, since a player deciding with this combo cannot see `deadCodes`.
+ */
+export function comboEquitiesVsRange(rangeText:string,opponentRangeText:string,boardCodes:string[],deadCodes:string[]=[],budget=24_000,seed=20261207):ComboEquity[]{
+  const board=boardCodes.map(parseCard);
+  if(board.some(card=>!card))throw new Error("보드 카드 형식을 확인하세요.");
+  const boardCards=board as Card[];const boardSet=new Set(boardCards.map(card=>card.code));
+  const excluded=new Set([...boardSet,...deadCodes.map(code=>parseCard(code)?.code).filter((code):code is string=>Boolean(code))]);
+  const combos=prepareRange(parseWeightedRange(rangeText),excluded).combos;
+  const opponent=prepareRange(parseWeightedRange(opponentRangeText),boardSet);
+  if(!combos.length||!opponent.combos.length)return [];
+  const samples=Math.max(MIN_COMBO_SAMPLES,Math.min(MAX_COMBO_SAMPLES,Math.floor(budget/combos.length)));
+  const missingBoard=5-boardCards.length;const random=seededRandom(seed);
+  const deckAll:Card[]=[];for(const rank of ranks)for(const suit of suits){const card=parseCard(`${rank}${suit}`)!;if(!boardSet.has(card.code))deckAll.push(card);}
+  return combos.flatMap(combo=>{
+    let units=0,completed=0;
+    for(let run=0;run<samples;run++){
+      const blocked=new Set([...boardSet,...combo.codes]);
+      const rival=sampleCombo(opponent,blocked,random);if(!rival)break;
+      blocked.add(rival.codes[0]);blocked.add(rival.codes[1]);
+      const deck=deckAll.filter(card=>!blocked.has(card.code));
+      for(let i=0;i<missingBoard;i++){const j=i+Math.floor(random()*(deck.length-i));[deck[i],deck[j]]=[deck[j],deck[i]];}
+      const runout=[...boardCards,...deck.slice(0,missingBoard)];
+      const mine=bestHandScore([...combo.cards,...runout]);const theirs=bestHandScore([...rival.cards,...runout]);
+      units+=mine>theirs?1:mine===theirs?0.5:0;completed++;
+    }
+    // A combo every opponent combo collides with cannot be valued; it is left out rather than guessed.
+    return completed?[{cards:combo.codes,weight:combo.weight,equity:units/completed}]:[];
+  });
+}

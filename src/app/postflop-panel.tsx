@@ -7,7 +7,8 @@ import { deriveBettingState } from "@/lib/preflop-machine";
 import { postflopOrder, PostflopAction, PostflopActionType } from "@/lib/postflop-machine";
 import { availablePostflopActions, buildPostflopContext, nextPostflopActor, seatsYetToRespond, validatePostflopActionV2 } from "@/lib/postflop-hand-state";
 import { calculateEquity, EquityResult } from "@/lib/equity";
-import { attachActionEvs, defaultFoldEquity, estimateActionEvs } from "@/lib/decision-ev";
+import { aggressionSizing, attachActionEvs, defaultFoldEquity, estimateActionEvs } from "@/lib/decision-ev";
+import { needsCalledEquity, opponentComboEquities, rangeFoldsAt } from "@/lib/range-folds";
 import { estimateSubsetEquities } from "@/lib/called-equity";
 import { defaultMultiwayFolds, type SubsetEquities } from "@/lib/multiway-ev";
 import { createSolverNode, parseSolverResult, parseTexasSolverNode, parseTexasSolverNodeAtHistory, SolverResult } from "@/lib/solver-adapter";
@@ -71,7 +72,7 @@ export default function PostflopPanel({positions,preflopActions,stacks,heroSeat,
   const [message,setMessage]=useState("");
   const [holeCards,setHoleCards]=useState(["As","Qh"]);
   const [equity,setEquity]=useState<EquityResult|null>(null);
-  const [calledEquity,setCalledEquity]=useState<{value:SubsetEquities;key:string}|null>(null);
+  const [calledEquity,setCalledEquity]=useState<{value:SubsetEquities|null;folds:number[]|null;key:string}|null>(null);
   const [solverText,setSolverText]=useState("");
   const [solverResult,setSolverResult]=useState<SolverResult|null>(null);
   // The rake a shown result was solved with, so changing the table rake marks the old result instead of passing it off.
@@ -128,24 +129,30 @@ export default function PostflopPanel({positions,preflopActions,stacks,heroSeat,
   // Opponents who have not matched the current bet pay that first when they call a raise.
   const owed=opponentSeats.map(seat=>Math.max(0,Math.min(context.currentBet,context.remainingAtStart[seat]??0)-(context.contributions.get(seat)??0)));
   // Any input that changes equity when called invalidates a previous calculation.
-  const calledEquityKey=JSON.stringify([holeCards,knownBoard,opponentSeats.map(rangeFor),modelSizing,foldable]);
+  const calledEquityKey=JSON.stringify([holeCards,knownBoard,opponentSeats.map(rangeFor),modelSizing,foldable,callCaps,owed,heroInferredRange.text]);
   function runEquity(){
     try{
       setEquity(opponentSeats.length?calculateRangeEquity(holeCards,knownBoard,opponentSeats.map(rangeFor),EQUITY_ITERATIONS):calculateEquity(holeCards,knownBoard,1,EQUITY_ITERATIONS));
       setMessage("");
     }catch(error){setEquity(null);setCalledEquity(null);setMessage(error instanceof Error?error.message:"Equity 계산에 실패했습니다.");return;}
     try{
-      const foldShare=defaultFoldEquity(modelSizing);
-      const folds=defaultMultiwayFolds(foldShare,foldable);
+      // Range-based folds: each opponent calls with the combos that beat the price against Hero's range after the bet.
+      const ranges=opponentSeats.map(rangeFor);
+      const chips=aggressionSizing(modelSizing);
+      const heroBetRange=conditionRangeOnPostflop({rangeText:heroInferredRange.text,boardCodes:knownBoard,actions:[...actions.filter(action=>action.seat===heroSeat).map(action=>action.type),heroToCall>0?"raise":"bet"]});
+      const combos=chips&&ranges.length?opponentComboEquities(ranges,heroBetRange,knownBoard,holeCards):null;
+      const fit=chips&&combos?rangeFoldsAt(combos,ranges,{pot,...chips,foldable,callCaps,owed}):null;
+      const folds=fit?.folds??defaultMultiwayFolds(defaultFoldEquity(modelSizing),foldable);
       const iterations=opponentSeats.length>1?MULTIWAY_SUBSET_ITERATIONS:CALLED_EQUITY_ITERATIONS;
-      const value=opponentSeats.length&&foldShare>0&&foldShare<1?estimateSubsetEquities(holeCards,knownBoard,opponentSeats.map(rangeFor),folds,iterations):null;
-      setCalledEquity(value===null?null:{value,key:calledEquityKey});
+      const value=ranges.length&&needsCalledEquity(folds)?estimateSubsetEquities(holeCards,knownBoard,ranges,folds,iterations,undefined,fit?.calling):null;
+      setCalledEquity(value===null&&!fit?null:{value,folds:fit?.folds??null,key:calledEquityKey});
     }catch(error){setCalledEquity(null);setMessage(error instanceof Error?`콜 레인지 Equity 계산 실패: ${error.message}`:"콜 레인지 Equity 계산에 실패했습니다.");}
   }
   function importSolver(){try{let parsed:SolverResult;try{parsed=parseSolverResult(solverText);}catch{parsed=parseTexasSolverNode(solverText,holeCards.join(""));}setSolverResult(parsed);setSolvedRakeKey("unknown");setMessage("");}catch(error){setMessage(error instanceof Error?error.message:"Solver 결과를 읽지 못했습니다.");}}
   const actorCommitted=actor===null?0:(context.contributions.get(actor)??0);
   const toCall=Math.max(0,context.currentBet-actorCommitted);
-  const freshCalledEquity=calledEquity?.key===calledEquityKey?calledEquity.value:undefined;
+  const freshCalledEquity=calledEquity?.key===calledEquityKey?calledEquity.value??undefined:undefined;
+  const freshFolds=calledEquity?.key===calledEquityKey&&calledEquity.folds?{foldEquities:calledEquity.folds,foldSource:"레인지 기준"}:{};
   // Exploit c-bet: flop, hero raised last preflop, no bet yet. Ranges the user edited are used as they are.
   const heroWasAggressor=preflopActions.findLast(action=>["open","3bet","4bet","5bet"].includes(action.type))?.seat===heroSeat;
   const exploitSpot=exploit&&street==="flop"&&actor===heroSeat&&heroWasAggressor&&context.currentBet===0&&knownBoard.length===3&&opponentSeats.length>0&&holeCards.every(card=>card.length===2);
@@ -163,7 +170,7 @@ export default function PostflopPanel({positions,preflopActions,stacks,heroSeat,
   }):[],[exploitInputsKey,exploitInputs?.statsBySeat]);
   let estimatedEvs:ReturnType<typeof estimateActionEvs>=[];
   // A model failure must not take the panel down; the EV list is just left empty.
-  try{if(equity&&actor===heroSeat)estimatedEvs=estimateActionEvs({...modelSizing,equity:equity.equity,calledEquities:freshCalledEquity,opponents:opponentSeats.length,foldable,callCaps,owed,playersBehind:seatsYetToRespond(context,heroSeat,liveSeats).length});}
+  try{if(equity&&actor===heroSeat)estimatedEvs=estimateActionEvs({...modelSizing,equity:equity.equity,calledEquities:freshCalledEquity,...freshFolds,opponents:opponentSeats.length,foldable,callCaps,owed,playersBehind:seatsYetToRespond(context,heroSeat,liveSeats).length});}
   catch(error){console.error("Model EV failed",error);}
   const solverActions=solverResult?attachActionEvs(solverResult.actions,estimatedEvs):[];
   const multiwayResult=solverResult?.source==="multiway-native";

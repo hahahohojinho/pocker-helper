@@ -2,6 +2,11 @@
 
 ## Unreleased - feat/self-play-hu-cache (2026-12-07)
 
+### MODEL EV: range-based fold rates
+- Before: opponents folded at each size's bluff break-even rate, so every bet beat a check for any hand with equity (a 13% equity hand rated all-in above check in a 5-way pot).
+- Now each opponent folds the combos whose equity against the bettor's bet-conditioned range is below the call price, and calls with the rest; called equity uses exactly those calling combos. Self-play MODEL EV and the postflop panel use it; break-even remains the fallback when a range cannot be valued. Exploit advice keeps its tendency-based folds.
+- New: `src/lib/range-folds.ts`, `comboEquitiesVsRange` (range-equity.ts), optional `callingRanges` in `estimateSubsetEquities`, exported `aggressionSizing` and `foldSource` label in decision-ev.ts.
+
 ### Self play at 7-8 handed tables
 - The setup offers 2-8 players. Up to six keep the 6-max slots exactly as before; seven or eight sit at the 8-max slots (BTN, SB, BB, UTG, UTG+1, MP, HJ, CO), seven with UTG empty and folded up front (APPROX TABLE). Preflop advice uses the 8-max packs, range inference and the settled hand record use the 8-max table, and the 8-seat layout uses smaller seats.
 - Why: the user plays full 6-8 handed tables alone to practise as in real games, not two-player games.

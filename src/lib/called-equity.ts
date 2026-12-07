@@ -51,12 +51,14 @@ export function estimateEquityWhenCalled(heroCodes:string[],boardCodes:string[],
  * its own fold probability, plus one estimate against every possible caller for the unlikely subsets. Null when the
  * board is too short to rank continuing hands.
  */
-export function estimateSubsetEquities(heroCodes:string[],boardCodes:string[],rangeTexts:string[],folds:readonly number[],iterations:number,equity?:(ranges:string[])=>number):SubsetEquities|null{
+export function estimateSubsetEquities(heroCodes:string[],boardCodes:string[],rangeTexts:string[],folds:readonly number[],iterations:number,equity?:(ranges:string[])=>number,callingRanges?:readonly string[]):SubsetEquities|null{
   if(rangeTexts.length!==folds.length)throw new Error("Each opponent range needs a fold probability.");
   if(scoreRangeOnBoard("AA",boardCodes)===null)return null;
   const equityOf=equity??((ranges:string[])=>calculateRangeEquity(heroCodes,boardCodes,ranges,iterations).equity);
   // An opponent who always folds never calls, so no subset refers to their range.
-  const calling=rangeTexts.map((range,index)=>folds[index]>=1?"":callingRange(range,boardCodes,folds[index],heroCodes));
+  // Callers given by the caller (e.g. by equity against the bettor) replace the continue-strength trim.
+  if(callingRanges&&callingRanges.length!==folds.length)throw new Error("Each opponent needs a calling range.");
+  const calling=rangeTexts.map((range,index)=>folds[index]>=1?"":callingRanges?callingRanges[index]:callingRange(range,boardCodes,folds[index],heroCodes));
   const plan=planSubsets(callerSubsets(foldOutcomes(folds)));
   const byKey=new Map(plan.exact.map(subset=>[subsetKey(subset.members),equityOf(subset.members.map(index=>calling[index]))] as const));
   const everyone=plan.rest.length?equityOf(calling.filter((_,index)=>folds[index]<1)):null;
