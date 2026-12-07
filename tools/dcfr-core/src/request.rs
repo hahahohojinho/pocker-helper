@@ -138,10 +138,15 @@ pub(crate) fn parse_step(step: &RawStep) -> Result<Action, String> {
     }
 }
 
-/// Validates one street's `[depth][size]` fraction lists.
-fn parse_depths(depths: &[Vec<[i32; 2]>], label: &str) -> Result<Vec<Vec<BetSize>>, String> {
-    if depths.is_empty() || depths.len() > MAX_RAISES as usize || depths.iter().any(|sizes| sizes.is_empty() || sizes.len() > MAX_SIZES_PER_DEPTH) {
-        return Err(format!("{label} needs 1..={MAX_RAISES} depths of 1..={MAX_SIZES_PER_DEPTH} sizes"));
+/// Validates one street's `[depth][size]` fraction lists. With `allow_empty_raises`, trailing raise depths may be
+/// empty: dcfr-solver reuses the last depth for deeper raises, so an empty last depth means no sized raises (only
+/// all-in, under `allinPotRatio`), e.g. `[[1/2],[]]` is a bet-only street.
+fn parse_depths(depths: &[Vec<[i32; 2]>], label: &str, allow_empty_raises: bool) -> Result<Vec<Vec<BetSize>>, String> {
+    let filled = depths.iter().take_while(|sizes| !sizes.is_empty()).count();
+    let empty_ok = allow_empty_raises && filled >= 1 && depths[filled..].iter().all(|sizes| sizes.is_empty());
+    if depths.is_empty() || depths.len() > MAX_RAISES as usize || depths.iter().any(|sizes| sizes.len() > MAX_SIZES_PER_DEPTH) || (filled < depths.len() && !empty_ok) {
+        let empty_note = if allow_empty_raises { " (raise depths after the first may be empty at the end)" } else { "" };
+        return Err(format!("{label} needs 1..={MAX_RAISES} depths of 1..={MAX_SIZES_PER_DEPTH} sizes{empty_note}"));
     }
     depths.iter()
         .map(|sizes| sizes.iter().map(|&size| fraction(size, label)).collect::<Result<Vec<_>, _>>())
@@ -228,7 +233,7 @@ impl SolveRequest {
         if raw.history.len() > MAX_HISTORY {
             return Err(format!("history exceeds {MAX_HISTORY} actions"));
         }
-        let bet_sizes = parse_depths(&raw.bet_sizes, "betSizes")?;
+        let bet_sizes = parse_depths(&raw.bet_sizes, "betSizes", false)?;
         let mut later_bet_sizes: [Vec<Vec<BetSize>>; 4] = std::array::from_fn(|_| Vec::new());
         if let Some(by_street) = &raw.bet_sizes_by_street {
             for (later, sizes, label) in [(Street::Turn, &by_street.turn, "betSizesByStreet.turn"), (Street::River, &by_street.river, "betSizesByStreet.river")] {
@@ -236,7 +241,7 @@ impl SolveRequest {
                 if later.index() <= street.index() {
                     return Err(format!("{label} must be a street after the board's street"));
                 }
-                later_bet_sizes[later.index()] = parse_depths(sizes, label)?;
+                later_bet_sizes[later.index()] = parse_depths(sizes, label, true)?;
             }
         }
         let history = raw.history.iter().map(parse_step).collect::<Result<Vec<_>, _>>()?;

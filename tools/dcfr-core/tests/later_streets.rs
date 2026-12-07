@@ -57,3 +57,25 @@ fn rejects_invalid_later_sizes() {
         assert!(SolveRequest::parse(&turn_request(by_street)).is_err(), "{by_street}");
     }
 }
+
+#[test]
+fn empty_trailing_raise_depths_make_later_streets_bet_only() {
+    let raises = decision_nodes(&turn_request(r#","betSizesByStreet":{"river":[[[1,2]],[[3,5]]]}"#));
+    let bet_only = decision_nodes(&turn_request(r#","betSizesByStreet":{"river":[[[1,2]],[]]}"#));
+    // A single depth repeats for raises (dcfr-solver uses the last depth), so `[[1/2]]` still raises; `[[1/2],[]]` does not.
+    let single_depth = decision_nodes(&turn_request(r#","betSizesByStreet":{"river":[[[1,2]]]}"#));
+    assert!(486 < bet_only && bet_only < raises, "486 < {bet_only} < {raises}");
+    assert!(bet_only < single_depth, "{bet_only} < {single_depth}");
+    let output: Value = serde_json::from_str(&solve_json(&turn_request(r#","betSizesByStreet":{"river":[[[1,2]],[]]}"#), OPTIONS)).unwrap();
+    assert_eq!(output["ok"], true, "{output}");
+}
+
+#[test]
+fn empty_depths_are_only_allowed_after_the_first_bet_and_at_the_end() {
+    for by_street in [r#","betSizesByStreet":{"river":[[],[[1,2]]]}"#, r#","betSizesByStreet":{"river":[[[1,2]],[],[[3,5]]]}"#] {
+        assert!(SolveRequest::parse(&turn_request(by_street)).is_err(), "{by_street}");
+    }
+    assert!(SolveRequest::parse(&turn_request(r#","betSizesByStreet":{"river":[[[1,2]],[],[]]}"#)).is_ok());
+    let main_empty = turn_request("").replace(r#""betSizes":[[[1,2]],[[3,5]]]"#, r#""betSizes":[[[1,2]],[]]"#);
+    assert!(SolveRequest::parse(&main_empty).is_err());
+}
