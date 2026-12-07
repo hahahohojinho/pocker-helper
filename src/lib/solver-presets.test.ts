@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSolverNode } from "./solver-adapter";
-import { exploitabilityLevel, facesAggression, getSolverPreset, laterStreetsCheckedDown, parseTexasSolverLog, resolveSolverThreads, resolveSolverTimeoutMs, type SolverBackend } from "./solver-presets";
+import { exploitabilityLevel, facesAggression, getSolverPreset, laterStreetsCheckedDown, laterStreetsUnbet, parseTexasSolverLog, resolveSolverThreads, resolveSolverTimeoutMs, type SolverBackend } from "./solver-presets";
 import { clampSolverBudget, isTrustedSolverRequest, MAX_SOLVER_BODY_BYTES, nativeJsonSolverEnabled, parseSolverBody, readSolverBody, tryAcquireSolverSlot } from "./solver-guard";
 import { buildTexasSolverCommands, validateTexasSolverJob } from "./texas-solver-config";
 
@@ -24,6 +24,13 @@ describe("solver presets",()=>{
     expect(laterStreetsCheckedDown("native","river")).toBe(false);
     expect(laterStreetsCheckedDown("native","flop")).toBe(true);
     expect(laterStreetsCheckedDown("wasm","turn")).toBe(true);
+    // A flop tree is exact only when both later streets bet; turn-only still checks the river down.
+    const sizes={betPercent:[50],raisePercent:[]};
+    expect(laterStreetsUnbet(undefined,"flop")).toBe(true);
+    expect(laterStreetsUnbet({turn:sizes},"flop")).toBe(true);
+    expect(laterStreetsUnbet({turn:sizes,river:sizes},"flop")).toBe(false);
+    expect(laterStreetsUnbet({river:sizes},"turn")).toBe(false);
+    expect(laterStreetsUnbet(undefined,"river")).toBe(false);
     // The flop library spec hash depends on this tree; changing it invalidates every stored flop.
     expect(getSolverPreset("native","flop").tree).toEqual({betPercent:[50],raisePercent:[60],includeAllIn:false});
     expect(getSolverPreset("multiway","river").tree.betPercent).toEqual([50]);

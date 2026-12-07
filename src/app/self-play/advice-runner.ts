@@ -36,8 +36,10 @@ async function fromLibrary(hand: SelfPlayHand, turn: PostflopTurn, hole: readonl
     if (!request) return null;
     const answer = await queryFlopLibrary(request);
     if (!("raw" in answer)) return null;
-    const notes = [`사전 계산: ${answer.scenarioLabel} · ${answer.generatedAt}`, ...(answer.stackApprox ? [stackApproxNote(answer.stackApprox)] : []), CHECKDOWN_NOTE];
-    return { advice: parsePostflopAdvice(answer.raw), method: "FLOP LIBRARY", notes, nativeFailed: false };
+    const advice = parsePostflopAdvice(answer.raw);
+    // Only an answer whose own tree checked the later streets down gets the approximation note.
+    const notes = [`사전 계산: ${answer.scenarioLabel} · ${answer.generatedAt}`, ...(answer.stackApprox ? [stackApproxNote(answer.stackApprox)] : []), ...(advice.checkdown === false ? [] : [CHECKDOWN_NOTE])];
+    return { advice, method: "FLOP LIBRARY", notes, nativeFailed: false };
   } catch (error) {
     console.warn("Flop library lookup failed; solving live", error);
     return null;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WasmSolveRequest } from "../wasm-solver/request";
 import { parseFlopIndex, parseFlopSolution } from "./format";
-import { FIXTURE_BOARD, fixtureIndex, fixtureScenario, fixtureSolution } from "./fixture";
+import { FIXTURE_BOARD, fixtureIndex, fixtureLaterIndex, fixtureLaterScenario, fixtureScenario, fixtureSolution } from "./fixture";
 import { answerFromSolution, historyKey, matchFlopLibrary, type FlopLibraryMatch } from "./lookup";
 
 type StrategyRow = { action: string; frequency: number; ev: number };
@@ -42,9 +42,25 @@ describe("matchFlopLibrary", () => {
       [{ oopRange: "AA,KK,72o,AsQh:0.01" }, "scenario"], [{ pot: 551 }, "scenario"], [{ stacks: [8000, 9750] }, "scenario"],
       [{ betSizes: [[[3, 5]], [[3, 5]]] }, "scenario"], [{ maxRaises: 3 }, "scenario"], [{ board: "Kc7d3h" }, "board"],
       [{ board: "Kc7d2h5s" }, "not-flop"], [{ history: [{ action: "check" }, { action: "check" }] }, "line"],
-      [{ betSizesByStreet: { river: [[[1, 2]]] } }, "scenario"], [{ allinPotRatio: 0 }, "scenario"], [{ rake: { percent: 5, capChips: 300 } }, "scenario"],
+      [{ allinPotRatio: 0 }, "scenario"], [{ rake: { percent: 5, capChips: 300 } }, "scenario"],
+      // A checked-down file cannot answer a request that bets a later street with other sizes or not at all.
+      [{ betSizesByStreet: { turn: [[[1, 2]], []] } }, "scenario"], [{ betSizesByStreet: { river: [[[1, 2]], []] } }, "scenario"],
     ];
     for (const [patch, reason] of misses) expect(matchFlopLibrary(index, request(patch))).toEqual({ miss: reason });
+  });
+  it("matches a later-street tree, and lets a richer stored solve answer a cheap request", () => {
+    const laterIndex = parseFlopIndex(fixtureLaterIndex());
+    const laterSizes = fixtureLaterScenario.betSizesByStreet;
+    expect(matchFlopLibrary(laterIndex, request({ betSizesByStreet: laterSizes }))).toMatchObject({ scenario: { id: fixtureLaterScenario.id } });
+    // The live flop tree asks for no later-street betting; the stored solve may still bet them (the richer tree answers).
+    expect(matchFlopLibrary(laterIndex, request())).toMatchObject({ scenario: { id: fixtureLaterScenario.id } });
+    // A request that only bets the turn needs the same turn sizes, and is fine with a river the file also bets.
+    expect(matchFlopLibrary(laterIndex, request({ betSizesByStreet: { turn: [[[1, 2]], []] } }))).toMatchObject({ scenario: { id: fixtureLaterScenario.id } });
+    expect(matchFlopLibrary(laterIndex, request({ betSizesByStreet: { turn: [[[1, 2]], [[3, 5]]] } }))).toEqual({ miss: "scenario" });
+    // When both trees could answer, the one matching the request exactly wins.
+    const both = { scenarios: [...laterIndex.scenarios, ...index.scenarios] };
+    expect((matchFlopLibrary(both, request()) as FlopLibraryMatch).scenario.id).toBe(fixtureScenario.id);
+    expect((matchFlopLibrary(both, request({ betSizesByStreet: laterSizes })) as FlopLibraryMatch).scenario.id).toBe(fixtureLaterScenario.id);
   });
   it("answers effective stacks within 15% of the solved one as a labelled approximation", () => {
     expect((matchFlopLibrary(index, request()) as FlopLibraryMatch).stackApprox).toBeUndefined();
@@ -71,7 +87,14 @@ describe("matchFlopLibrary", () => {
 
 describe("answerFromSolution", () => {
   it("returns Hero's strategy with EV in BB", () => {
-    expect(answer()).toMatchObject({ source: "flop-library", best_action: "check", exploitability: 0.21, strategy: [{ action: "check", frequency: 0.6, ev: 5 }, { action: "bet", frequency: 0.4, ev: 5.2 }] });
+    expect(answer()).toMatchObject({ source: "flop-library", best_action: "check", checkdown: true, exploitability: 0.21, strategy: [{ action: "check", frequency: 0.6, ev: 5 }, { action: "bet", frequency: 0.4, ev: 5.2 }] });
+  });
+  it("says whether the answering tree bet the later streets", () => {
+    const laterSolution = parseFlopSolution(fixtureSolution({ scenario: fixtureLaterScenario.id, build: { iterations: 61, exploitability: 0.21, elapsedMs: 1, specHash: fixtureLaterScenario.specHash } }), fixtureLaterScenario.id, FIXTURE_BOARD);
+    const match = matchFlopLibrary(parseFlopIndex(fixtureLaterIndex()), request()) as FlopLibraryMatch;
+    const result = answerFromSolution(laterSolution, match);
+    expect(typeof result).toBe("string");
+    expect(JSON.parse(result as string)).toMatchObject({ source: "flop-library", checkdown: false, scenario: fixtureLaterScenario.label });
   });
   it("merges raise sizes into one raise with a weighted EV", () => {
     const raise = row(answer({ hero: "KdKh", history: [{ action: "bet", size: [1, 2] }] }), "raise");

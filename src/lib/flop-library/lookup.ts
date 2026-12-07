@@ -1,4 +1,4 @@
-import type { WasmHistoryAction, WasmSolveRequest } from "../wasm-solver/request";
+import type { LaterBetSizes, WasmHistoryAction, WasmSolveRequest } from "../wasm-solver/request";
 import { CHIPS_PER_BB } from "../wasm-solver/request";
 import { canonicalFlop, mapCards } from "./canonical";
 import { FREQUENCY_SCALE, type ActionCategory, type FlopIndex, type FlopScenario, type FlopSolution, type Fraction } from "./format";
@@ -23,7 +23,7 @@ export const MIN_APPROX_SPR = 4;
 export const MISS_LABELS: Record<FlopLibraryMiss, string> = {
   "not-flop": "플랍이 아님",
   line: "라이브러리에 없는 액션 라인",
-  scenario: "레인지, 팟, 사이즈가 사전 계산과 다르거나 유효 스택이 15% 넘게 다름 (SPR 4 미만은 정확히 같아야 함)",
+  scenario: "레인지, 팟, 사이즈(이후 스트리트 포함)가 사전 계산과 다르거나 유효 스택이 15% 넘게 다름 (SPR 4 미만은 정확히 같아야 함)",
   board: "아직 계산하지 않은 플랍",
   stale: "이전 설정으로 계산된 파일 (라이브러리 재생성 필요)",
   node: "이 보드에 없는 노드",
@@ -31,6 +31,19 @@ export const MISS_LABELS: Record<FlopLibraryMiss, string> = {
 };
 
 const sameFractions = (left: Fraction[][], right: Fraction[][]) => JSON.stringify(left) === JSON.stringify(right);
+const sameDepths = (left: Fraction[][] | undefined, right: Fraction[][] | undefined) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+/**
+ * Whether a stored solve can answer this request's later streets. A request that bets a later street needs the same
+ * sizes there, so a checked-down file never answers it. A request without them (the cheap live tree) is answered by a
+ * richer stored solve: the library's own spec owns the tree, and the answer says which one it used (`checkdown`).
+ */
+function laterSizesMatch(scenario: FlopScenario, request: WasmSolveRequest) {
+  const stored: LaterBetSizes | undefined = scenario.betSizesByStreet;
+  const asked: LaterBetSizes | undefined = request.betSizesByStreet;
+  return (["turn", "river"] as const).every(street => asked?.[street] === undefined || sameDepths(asked[street], stored?.[street]));
+}
+const sameLaterSizes = (left: LaterBetSizes | undefined, right: LaterBetSizes | undefined) =>
+  (["turn", "river"] as const).every(street => sameDepths(left?.[street], right?.[street]));
 
 /** "" (OOP root), "x" (IP after a check), "b1/2" or "x,b1/2" (facing that bet); null for any other line. */
 export function historyKey(history: readonly WasmHistoryAction[]): string | null {
@@ -40,13 +53,13 @@ export function historyKey(history: readonly WasmHistoryAction[]): string | null
   return ["", "x"].includes(key) || /^(x,)?b\d+\/\d+$/.test(key) ? key : null;
 }
 
-/** Finds the stored scenario and canonical flop that answer exactly this solve request. */
+/** Finds the stored scenario and canonical flop that answer this solve request (for later streets see laterSizesMatch). */
 export function matchFlopLibrary(index: FlopIndex, request: WasmSolveRequest): FlopLibraryMatch | { miss: FlopLibraryMiss } {
   if (request.board.length !== 6) return { miss: "not-flop" };
   const nodeKey = historyKey(request.history);
   if (nodeKey === null) return { miss: "line" };
-  // The library solved the flop-only tree with the default all-in rule and no rake; any other game is not stored.
-  if (request.betSizesByStreet || request.allinPotRatio !== undefined || request.rake) return { miss: "scenario" };
+  // The library solves with the default all-in rule and no rake; a request that sets either is not a stored game.
+  if (request.allinPotRatio !== undefined || request.rake) return { miss: "scenario" };
   const requestedStack = Math.min(...request.stacks);
   const stackGap = (item: FlopScenario) => Math.abs(requestedStack - Math.min(...item.stacks));
   const stackUsable = (item: FlopScenario) => {
@@ -54,11 +67,18 @@ export function matchFlopLibrary(index: FlopIndex, request: WasmSolveRequest): F
     if (solved === requestedStack) return true;
     return stackGap(item) <= solved * STACK_TOLERANCE && Math.min(solved, requestedStack) / item.pot >= MIN_APPROX_SPR;
   };
-  // The closest stack wins, so an exact scenario is never shadowed by an approximate one listed earlier.
+  // The closest stack wins, so an exact scenario is never shadowed by an approximate one listed earlier; when both
+  // trees could answer, the one that matches the request's later streets exactly wins.
+  const rank = (item: FlopScenario) => [sameLaterSizes(item.betSizesByStreet, request.betSizesByStreet) ? 0 : 1, stackGap(item)] as const;
+  const better = (candidate: FlopScenario, best: FlopScenario) => {
+    const [left, right] = [rank(candidate), rank(best)];
+    return left[0] < right[0] || (left[0] === right[0] && left[1] < right[1]);
+  };
   const scenario = index.scenarios
     .filter(item => item.pot === request.pot && stackUsable(item) && item.maxRaises === request.maxRaises
-      && sameFractions(item.betSizes, request.betSizes) && item.oopRange === request.oopRange && item.ipRange === request.ipRange)
-    .reduce<FlopScenario | undefined>((best, item) => !best || stackGap(item) < stackGap(best) ? item : best, undefined);
+      && sameFractions(item.betSizes, request.betSizes) && item.oopRange === request.oopRange && item.ipRange === request.ipRange
+      && laterSizesMatch(item, request))
+    .reduce<FlopScenario | undefined>((best, item) => !best || better(item, best) ? item : best, undefined);
   if (!scenario) return { miss: "scenario" };
   const { board, suitMap } = canonicalFlop(request.board.match(/.{2}/g) ?? []);
   if (!scenario.flops.includes(board)) return { miss: "board" };
@@ -107,6 +127,8 @@ export function answerFromSolution(solution: FlopSolution, match: FlopLibraryMat
     source: "flop-library", strategy, details: hero.details, best_action: best.action,
     exploitability: solution.build.exploitability, iterations: solution.build.iterations,
     scenario: match.scenario.label, generatedAt: match.scenario.generatedAt,
+    // Whether the answering solve left the turn and river without betting, so the UI can label its tree.
+    checkdown: match.scenario.betSizesByStreet === undefined,
     ...(hero.unreached ? { note: "균형 전략에서 Hero 핸드는 이 라인에 도달하지 않습니다. 빈도 대신 EV가 가장 높은 액션을 표시합니다." } : {}),
   });
 }

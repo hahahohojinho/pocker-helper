@@ -68,16 +68,23 @@ export function nodePlan(spec) {
 /**
  * Identifies everything a stored solution depends on. A regenerated manifest (new pack, open size, or tree) changes
  * it, so old files are re-solved and never listed for the new spec; the app also compares it.
+ *
+ * Later-street sizes enter the hash only when the spec has them, so adding the field does not invalidate the checked-down
+ * library written before it existed (1.8 GB, ~41 CPU days to rebuild).
  */
 export function specHash(spec) {
   const inputs = [spec.oopRange, spec.ipRange, spec.pot, spec.stacks, spec.betSizes, spec.maxRaises, nodePlan(spec).map(node => node.key)];
+  if (spec.betSizesByStreet) inputs.push(spec.betSizesByStreet);
   return createHash("sha256").update(JSON.stringify(inputs)).digest("hex").slice(0, 16);
 }
 
 export function buildNodesRequest(spec, board, options) {
-  const { oopRange, ipRange, pot, stacks, betSizes, maxRaises } = spec;
+  const { oopRange, ipRange, pot, stacks, betSizes, maxRaises, betSizesByStreet } = spec;
   return {
-    request: { board, oopRange, ipRange, pot, stacks, betSizes, maxRaises, iterations: options.iterations, timeBudgetMs: options.budgetMs },
+    request: {
+      board, oopRange, ipRange, pot, stacks, betSizes, maxRaises, iterations: options.iterations, timeBudgetMs: options.budgetMs,
+      ...(betSizesByStreet ? { betSizesByStreet } : {}),
+    },
     nodes: nodePlan(spec).map(node => node.steps),
   };
 }
