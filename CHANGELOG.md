@@ -2,6 +2,12 @@
 
 ## Unreleased - feat/self-play-hu-cache (2026-12-07)
 
+### Self play at 7-8 handed tables
+- The setup offers 2-8 players. Up to six keep the 6-max slots exactly as before; seven or eight sit at the 8-max slots (BTN, SB, BB, UTG, UTG+1, MP, HJ, CO), seven with UTG empty and folded up front (APPROX TABLE). Preflop advice uses the 8-max packs, range inference and the settled hand record use the 8-max table, and the 8-seat layout uses smaller seats.
+- Why: the user plays full 6-8 handed tables alone to practise as in real games, not two-player games.
+- Reviews: code and security reviews found no issues.
+- Found while checking (not changed): the MODEL EV used for 4+ player pots values every bet above a check for any hand with equity, because opponents are assumed to fold at each size's break-even rate.
+
 ### Heads-up self play: postflop order
 - Two-player self play follows heads-up rules after the flop: the SB slot is the button, the BB acts first, the dealer marker sits on the SB, and an odd cent in a chop goes to the BB. Hand replay takes a `headsUp` option (rejected unless the flop is SB vs BB); `settleHand` takes the button seat (default slot 0, unchanged for other callers).
 - Why only postflop: the preflop solver supports 6 or 8 players; real heads-up packs need a 2-player extension and several training runs, which the user deferred. Preflop advice and the postflop ranges stay 6-max SB vs BB and are labelled APPROX HU.
