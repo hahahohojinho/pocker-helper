@@ -1,3 +1,4 @@
+import type { LaterStreetSizes, StreetSizes } from "./wasm-solver/request";
 import type { TexasSolverTree } from "./texas-solver-config";
 
 /**
@@ -8,9 +9,7 @@ export type SolverBackend="texassolver"|"dcfr"|"counterfactual"|"wasm"|"native"|
 export type SolverStreet="flop"|"turn"|"river";
 export type ExploitabilityLevel="ok"|"warn"|"bad"|"unknown";
 
-export interface StreetSizes { betPercent:number[];raisePercent:number[]; }
-/** Bet sizes for streets after the solved one. A later street without sizes is check-only (all-in at SPR <= 1). */
-export interface LaterStreetSizes { river?:StreetSizes; }
+export type { LaterStreetSizes, StreetSizes };
 /** For DCFR backends `timeBudgetMs` bounds wall-clock time and `iterations` is only a cap. */
 export interface SolverPreset { iterations:number;accuracy:number;timeBudgetMs?:number;threads:number;tree:TexasSolverTree;laterStreets?:LaterStreetSizes;
   /** DCFR all-in rule: offered when the stack is at most this many pots; unset keeps the solver default (1). */
@@ -84,9 +83,20 @@ function streetSizes(backend:SolverBackend,street:SolverStreet):StreetSizes{
   return backend==="native"&&street==="river"?NATIVE_RIVER_SIZES:BASE_SIZES;
 }
 
-/** Whether a heads-up DCFR solve of this street leaves every later street without betting. */
+/** Whether a tree leaves any street after `street` without betting (an approximate solve). */
+export function laterStreetsUnbet(later:LaterStreetSizes|undefined,street:SolverStreet){
+  if(street==="river")return false;
+  const streets=street==="flop"?(["turn","river"] as const):(["river"] as const);
+  return streets.some(name=>!later?.[name]);
+}
+
+/** Whether a heads-up DCFR solve of this street leaves any later street without betting (an approximate label).
+ *
+ * A flop tree needs sizes on both later streets to be exact: turn betting with the river checked down is still an
+ * approximation, so the label stays until the turn and river both bet.
+ */
 export function laterStreetsCheckedDown(backend:SolverBackend,street:SolverStreet){
-  return street!=="river"&&!getSolverPreset(backend,street).laterStreets?.river;
+  return laterStreetsUnbet(getSolverPreset(backend,street).laterStreets,street);
 }
 
 /** True when the decision faces a bet or raise on this street (the last action this street was aggressive). */

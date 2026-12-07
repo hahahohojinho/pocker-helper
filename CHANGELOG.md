@@ -2,6 +2,12 @@
 
 ## Unreleased - master (2026-12-07)
 
+### Flop library: later-street sizes wired through the manifest and lookup (P0-4, no rebuild yet)
+- The library spec can now carry the same `betSizesByStreet` a solve request does: `FlopScenario`/`parseFlopIndex` validate it (turn and/or river, trailing empty raise depths allowed = bet-only), `buildScenarioSpec` takes `ScenarioDef.laterStreets` and copies it from the request, and `scripts/build-flop-library.mjs` hashes it into `specHash` and passes it to the adapter.
+- The hash includes the field only when a spec has it, so the checked-down library already on disk (1.8 GB) keeps matching; the pinned-hash test fails if that ever changes.
+- Lookup compares later streets instead of rejecting every request that has them: a request that bets a street needs the same sizes in the stored spec, while a request without them may be answered by a richer stored solve (the library's own tree is the reference). Answers report `checkdown` so the panel, the EV card, and self play drop `이후 스트리트 체크다운 근사` only when the answering spec really checked the later streets down.
+- No scenario sets `laterStreets` yet: the P0-4 rebuild is waiting for a scope decision, so the committed manifest and the current library are untouched.
+
 ### Solver requests: bet-only later streets (P0-4 preparation)
 - Measured a flop library with turn/river betting: with the library's flop tree, any later-street size was rejected by the tree limit (3M nodes / 4 GB). Cause: dcfr-solver reuses a street's last size depth for deeper raises, so "bet 50%" also meant "raise 50%".
 - `betSizesByStreet` accepts empty trailing raise depths (`[[1/2],[]]`): a bet-only street, all-in only under `allinPotRatio`. Main `betSizes` unchanged. dcfr-core only; the dcfr-solver submodule is untouched. Adapter and wasm rebuilt.

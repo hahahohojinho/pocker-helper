@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WasmSolveRequest } from "../wasm-solver/request";
-import { FIXTURE_BOARD, fixtureIndex, fixtureScenario, fixtureSolution } from "./fixture";
+import { FIXTURE_BOARD, fixtureIndex, fixtureLaterIndex, fixtureLaterScenario, fixtureScenario, fixtureSolution } from "./fixture";
 import { resetFlopLibraryCache } from "./loader";
 import { queryFlopLibrary, stackApproxNote } from "./query";
 
@@ -32,6 +32,14 @@ describe("queryFlopLibrary", () => {
   it("refuses a solution file from an older spec", async () => {
     const stale = fixtureSolution({ build: { iterations: 61, exploitability: 0.21, elapsedMs: 1, specHash: "fedcba9876543210" } });
     expect(await queryFlopLibrary(request(), serve(stale))).toEqual({ miss: "stale" });
+  });
+  it("answers from a later-street scenario and reports its tree", async () => {
+    const laterSolution = fixtureSolution({ scenario: fixtureLaterScenario.id, build: { iterations: 61, exploitability: 0.21, elapsedMs: 1, specHash: fixtureLaterScenario.specHash } });
+    const laterServe = vi.fn(async (url: string | URL | Request) => reply(String(url).endsWith("index.json") ? fixtureLaterIndex() : laterSolution));
+    const answer = await queryFlopLibrary(request(), laterServe);
+    if (!("raw" in answer)) throw new Error(JSON.stringify(answer));
+    expect(answer).toMatchObject({ scenarioLabel: fixtureLaterScenario.label });
+    expect(JSON.parse(answer.raw)).toMatchObject({ source: "flop-library", checkdown: false });
   });
   it("labels the stack approximation", () => {
     expect(stackApproxNote({ libraryStack: 97.5, requestedStack: 90 })).toBe("APPROX STACK: 97.5BB 계산으로 90BB 대체");

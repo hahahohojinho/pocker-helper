@@ -15,6 +15,12 @@ export const MAX_TURN_AGGRESSIONS_WITH_RIVER=1;
 
 type Role="oop"|"ip";
 export type Fraction=[number,number];
+/** Bet and raise sizes for one street, in percent of the pot. An empty raise list makes the street bet-only. */
+export interface StreetSizes { betPercent:number[];raisePercent:number[]; }
+/** Sizes for the streets after the solved one; a street left out is check-only (all-in at SPR <= 1). */
+export type LaterStreetSizes=Partial<Record<"turn"|"river",StreetSizes>>;
+/** dcfr-core's `betSizesByStreet`: per later street, `[depth][size]` fractions (depth 0 = bet, 1+ = raises). */
+export type LaterBetSizes={turn?:Fraction[][];river?:Fraction[][]};
 
 export interface WasmHistoryStep { role:Role;action:PostflopActionType;amount:number; }
 export interface WasmSolveInput {
@@ -26,8 +32,8 @@ export interface WasmSolveInput {
   iterations:number;betPercent:number[];raisePercent:number[];
   /** Wall-clock budget; `iterations` becomes a cap. wasm also needs `iterationCostNs` to plan within it. */
   timeBudgetMs?:number;iterationCostNs?:number;
-  /** River sizes for a turn solve; without them the river is checked down. */
-  laterStreets?:{river?:{betPercent:number[];raisePercent:number[]}};
+  /** Sizes for the streets after the solved one; a street left out is checked down. */
+  laterStreets?:LaterStreetSizes;
   /** All-in is offered when the remaining stack is at most this many pots (solver default 1; 0 = always). */
   allInPotRatio?:number;
   /** Cash-game rake: percent of each pot, capped in BB per pot. */
@@ -37,7 +43,7 @@ export interface WasmSolveInput {
 }
 
 export type WasmHistoryAction={action:"check"|"call"|"fold"|"allin"}|{action:"bet"|"raise";size:Fraction};
-export interface WasmSolveRequest { board:string;hero:string;oopRange:string;ipRange:string;pot:number;stacks:[number,number];iterations:number;betSizes:Fraction[][];maxRaises:number;history:WasmHistoryAction[];betSizesByStreet?:{river?:Fraction[][]};allinPotRatio?:number;rake?:{percent:number;capChips:number};timeBudgetMs?:number;iterationCostNs?:number;export?:{combos:string[];maxNodes:number}; }
+export interface WasmSolveRequest { board:string;hero:string;oopRange:string;ipRange:string;pot:number;stacks:[number,number];iterations:number;betSizes:Fraction[][];maxRaises:number;history:WasmHistoryAction[];betSizesByStreet?:LaterBetSizes;allinPotRatio?:number;rake?:{percent:number;capChips:number};timeBudgetMs?:number;iterationCostNs?:number;export?:{combos:string[];maxNodes:number}; }
 
 export const toChips=(bb:number)=>Math.round(bb*CHIPS_PER_BB);
 const greatestCommonDivisor=(left:number,right:number):number=>right===0?left:greatestCommonDivisor(right,left%right);
@@ -106,6 +112,34 @@ export function mergeSizes(base:Fraction[],observed:Fraction[]=[]){
 
 const percentFractions=(percents:number[])=>mergeSizes(percents.map(percent=>fraction(Math.round(percent),100)));
 
+const STREETS=["flop","turn","river"] as const;
+/** Street indexes after the solved one, in the order dcfr-core expects the keys. */
+const LATER_STREETS=["turn","river"] as const;
+const streetIndex=(cards:number)=>cards-3;
+
+/**
+ * dcfr-core's `betSizesByStreet` for the input's later streets. Sizes for the solved or an earlier street are refused;
+ * a turn solve's river is left checked down past the raise cap (the river tree grows with every turn raise).
+ */
+function laterBetSizes(later:LaterStreetSizes|undefined,boardCards:number,aggressions:number):LaterBetSizes|undefined{
+  if(!later)return undefined;
+  const solved=streetIndex(boardCards);
+  const built:LaterBetSizes={};
+  for(const street of LATER_STREETS){
+    const sizes=later[street];
+    if(!sizes)continue;
+    if(STREETS.indexOf(street)<=solved)throw new Error(`${street} sizes apply only to a solve of an earlier street.`);
+    if(STREETS[solved]==="turn"&&street==="river"&&aggressions>MAX_TURN_AGGRESSIONS_WITH_RIVER)continue;
+    if(!sizes.betPercent.length)throw new Error(`${street} sizes need at least one bet size.`);
+    const bet=percentFractions(sizes.betPercent);
+    const raise=percentFractions(sizes.raisePercent);
+    // dcfr-solver repeats a street's last depth for deeper raises, so a single depth still raises: the empty raise
+    // depth is what makes a later street bet-only (dcfr-core accepts trailing empty depths).
+    built[street]=raise.length?[bet,raise]:[bet,[]];
+  }
+  return Object.keys(built).length?built:undefined;
+}
+
 export function buildWasmSolveRequest(input:WasmSolveInput):WasmSolveRequest{
   const pot=toChips(input.pot);
   if(!(pot>0)||!(input.stacks.oop>0)||!(input.stacks.ip>0))throw new Error("Pot and stacks must be positive.");
@@ -114,9 +148,9 @@ export function buildWasmSolveRequest(input:WasmSolveInput):WasmSolveRequest{
   const {history,sizesByDepth,aggressions}=encodeHistory(input,pot,depth=>depth===0?baseBet:baseRaise);
   const depthCount=Math.max(2,sizesByDepth.length);
   const betSizes=Array.from({length:depthCount},(_,depth)=>mergeSizes(depth===0?baseBet:baseRaise,sizesByDepth[depth]));
-  if(input.laterStreets?.river&&input.board.length!==4)throw new Error("River sizes apply only to a turn solve.");
-  // maxRaises also bounds the river, so a turn that already saw a bet and a raise grows the river tree past the budget.
-  const river=aggressions<=MAX_TURN_AGGRESSIONS_WITH_RIVER?input.laterStreets?.river:undefined;
+  // maxRaises also bounds a later street, so a turn that already saw a bet and a raise grows the river tree past the
+  // budget; the same cap is applied inside laterBetSizes.
+  const byStreet=laterBetSizes(input.laterStreets,input.board.length,aggressions);
   return {
     board:cardCodes(input.board,[3,4,5],"Board"),
     hero:cardCodes(input.heroHole,[2],"Hero"),
@@ -127,7 +161,7 @@ export function buildWasmSolveRequest(input:WasmSolveInput):WasmSolveRequest{
     // One more bet level than observed so the acting player can still raise.
     maxRaises:Math.min(MAX_RAISES,Math.max(2,aggressions+1)),
     history,
-    ...(river?{betSizesByStreet:{river:[percentFractions(river.betPercent),percentFractions(river.raisePercent)]}}:{}),
+    ...(byStreet?{betSizesByStreet:byStreet}:{}),
     ...(input.allInPotRatio===undefined?{}:{allinPotRatio:input.allInPotRatio}),
     ...(input.rake&&hasRake(input.rake)?{rake:{percent:input.rake.percent,capChips:Math.max(1,toChips(input.rake.capBb))}}:{}),
     ...(input.timeBudgetMs===undefined?{}:{timeBudgetMs:Math.round(input.timeBudgetMs)}),

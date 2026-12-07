@@ -1,4 +1,6 @@
 /** Precomputed heads-up flop solutions: an index of scenarios and one file per canonical flop. */
+import type { LaterBetSizes } from "../wasm-solver/request";
+
 export const INDEX_CONTRACT = "rangelab.flop_library_index.v1";
 export const SOLUTION_CONTRACT = "rangelab.flop_solution.v1";
 const MAX_SCENARIOS = 64;
@@ -6,17 +8,21 @@ const MAX_FLOPS = 1755;
 /** A weighted range lists at most 1326 combos ("AsKs:0.123," is 11 characters); class ranges are far shorter. */
 const MAX_RANGE_CHARS = 16_000;
 const MAX_LABEL_CHARS = 200;
+/** Both later streets, four depths, and enough fractions to cover the per-scenario index allowance. */
+const MAX_LATER_SIZES_CHARS = 2_000;
 /**
  * Derived from the bounds parseScenario enforces: every scenario listing every flop (`"Kc7d2h",`, 9 characters)
- * with two maximal ranges, plus 2,000 characters for the other fields. A fixed 300,000 limit silently disabled the
- * finished 17-scenario library (index 309,883 bytes, found 2026-11-27).
+ * with two maximal ranges and its later-street sizes, plus 2,000 characters for the other fields. A fixed 300,000
+ * limit silently disabled the finished 17-scenario library (index 309,883 bytes, found 2026-11-27).
  */
-export const MAX_INDEX_CHARS = MAX_SCENARIOS * (MAX_FLOPS * 9 + 2 * MAX_RANGE_CHARS + 2_000);
+export const MAX_INDEX_CHARS = MAX_SCENARIOS * (MAX_FLOPS * 9 + 2 * MAX_RANGE_CHARS + MAX_LATER_SIZES_CHARS + 2_000);
 export const MAX_SOLUTION_CHARS = 400_000;
 /** Strategy shares are stored in thousandths and sum to exactly this per combo. */
 export const FREQUENCY_SCALE = 1000;
 const MAX_ACTIONS = 8;
 const MAX_CHIPS = 10_000_000;
+const MAX_DEPTHS = 4;
+const MAX_SIZES_PER_DEPTH = 6;
 /** Flop decisions kept per board: the OOP root, IP after a check, and facing a bet of a stored size ("b1/2"). */
 const NODE_KEY = /^(|x|b\d{1,4}\/\d{1,4}|x,b\d{1,4}\/\d{1,4})$/;
 const MAX_NODES = 8;
@@ -30,6 +36,8 @@ export interface FlopScenario {
   /** Chips (1/100 BB) at the start of the flop, as in the solve request. */
   pot: number; stacks: [number, number];
   betSizes: Fraction[][]; maxRaises: number;
+  /** Sizes the solve gave the turn and/or river; absent when they were checked down (the older checkdown library). */
+  betSizesByStreet?: LaterBetSizes;
   oopRange: string; ipRange: string;
   flops: string[]; generatedAt: string;
   /** Fingerprint of the inputs above; every solution file must carry the same one. */
@@ -61,6 +69,36 @@ const CATEGORIES = new Set<ActionCategory>(["fold", "check", "call", "bet", "rai
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const isChips = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_CHIPS;
 const isFraction = (value: unknown): value is Fraction => Array.isArray(value) && value.length === 2 && value.every(term => Number.isInteger(term) && term > 0 && term <= 1000);
+const isFractionList = (value: unknown): value is Fraction[] => Array.isArray(value) && value.length <= MAX_SIZES_PER_DEPTH && value.every(isFraction);
+/**
+ * A street's `[depth][size]` fractions. Later streets may end with empty raise depths: dcfr-solver repeats a street's
+ * last depth for deeper raises, so `[[1/2],[]]` is the only way to ask for a bet-only street.
+ */
+const isDepths = (value: unknown, { emptyRaises = false } = {}): value is Fraction[][] => {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_DEPTHS || !value.every(isFractionList)) return false;
+  if (!emptyRaises) return value.every(depth => (depth as Fraction[]).length > 0);
+  const firstEmpty = value.findIndex(depth => (depth as Fraction[]).length === 0);
+  // The bet depth must name a size, and only the trailing raise depths may be empty.
+  return firstEmpty < 0 || (firstEmpty > 0 && value.slice(firstEmpty).every(depth => (depth as Fraction[]).length === 0));
+};
+const copyDepths = (depths: Fraction[][]): Fraction[][] => depths.map(depth => depth.map(([numerator, denominator]) => [numerator, denominator] as Fraction));
+
+/** What the generator writes for a scenario whose solve also bet the later streets; absent on checked-down specs. */
+function parseLaterSizes(raw: unknown, fail: (field: string) => Error): LaterBetSizes | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) throw fail("betSizesByStreet");
+  if (Object.keys(raw).some(street => street !== "turn" && street !== "river")) throw fail("betSizesByStreet");
+  const later: LaterBetSizes = {};
+  for (const street of ["turn", "river"] as const) {
+    const sizes = raw[street];
+    if (sizes === undefined) continue;
+    if (!isDepths(sizes, { emptyRaises: true })) throw fail(`betSizesByStreet.${street}`);
+    later[street] = copyDepths(sizes);
+  }
+  // Two spellings of the same tree would make specHash and lookup equality ambiguous.
+  if (!later.turn && !later.river) throw fail("betSizesByStreet");
+  return later;
+}
 
 function parseJson(text: string, limit: number, label: string): Record<string, unknown> {
   if (text.length > limit) throw new Error(`${label} is too large.`);
@@ -79,8 +117,9 @@ function parseScenario(raw: unknown, index: number): FlopScenario {
   for (const field of ["label", "oop", "ip", "generatedAt"]) if ((raw[field] as string).length > MAX_LABEL_CHARS) throw fail(field);
   if (typeof raw.specHash !== "string" || !SPEC_HASH.test(raw.specHash)) throw fail("specHash");
   if (!isChips(raw.pot) || !Array.isArray(raw.stacks) || raw.stacks.length !== 2 || !raw.stacks.every(isChips)) throw fail("pot or stacks");
+  if (raw.betSizes === undefined || !isDepths(raw.betSizes)) throw fail("betSizes");
   const sizes = raw.betSizes;
-  if (!Array.isArray(sizes) || !sizes.length || sizes.length > 4 || !sizes.every(depth => Array.isArray(depth) && depth.length && depth.length <= 6 && depth.every(isFraction))) throw fail("betSizes");
+  const laterSizes = parseLaterSizes(raw.betSizesByStreet, fail);
   if (!Number.isInteger(raw.maxRaises) || (raw.maxRaises as number) < 1 || (raw.maxRaises as number) > 4) throw fail("maxRaises");
   const flops = raw.flops;
   if (!Array.isArray(flops) || flops.length > MAX_FLOPS || !flops.every(board => typeof board === "string" && BOARD.test(board)) || new Set(flops).size !== flops.length) throw fail("flops");
@@ -88,7 +127,8 @@ function parseScenario(raw: unknown, index: number): FlopScenario {
   const text = (field: string) => raw[field] as string;
   return {
     id: raw.id, label: text("label"), oop: text("oop"), ip: text("ip"), pot: raw.pot, stacks: [...raw.stacks] as [number, number],
-    betSizes: (sizes as Fraction[][]).map(depth => depth.map(([n, d]) => [n, d] as Fraction)), maxRaises: raw.maxRaises as number,
+    betSizes: copyDepths(sizes), maxRaises: raw.maxRaises as number,
+    ...(laterSizes ? { betSizesByStreet: laterSizes } : {}),
     oopRange: text("oopRange"), ipRange: text("ipRange"), flops: [...flops], generatedAt: text("generatedAt"), specHash: raw.specHash,
   };
 }

@@ -71,20 +71,22 @@ export function checkedDown(backend: SolveBackend, turn: PostflopTurn): boolean 
 /** One action or size at the node; `amount` (street total, BB) is given when the label alone does not price it. */
 export interface SizeDetail { action: PostflopActionType; label: string; frequency: number; ev: number; amount?: number; }
 /** "solver": equilibrium frequencies and EVs; "model": EV estimates only (frequencies are not meaningful). */
-export interface PostflopAdvice { kind: "solver" | "model"; result: SolverResult; details: SizeDetail[]; note?: string; }
+export interface PostflopAdvice { kind: "solver" | "model"; result: SolverResult; details: SizeDetail[]; note?: string;
+  /** Whether the solve bet no later street (absent when the backend does not say; the library reports its own tree). */
+  checkdown?: boolean; }
 
 const isAction = (value: unknown): value is PostflopActionType => typeof value === "string" && ["fold", "check", "call", "bet", "raise"].includes(value);
 
 /** The normalized solver JSON plus its per-size rows (absent from older adapters; grading then uses categories). */
 export function parsePostflopAdvice(raw: string): PostflopAdvice {
   const result = parseSolverResult(raw);
-  const data = JSON.parse(raw) as { details?: unknown; note?: unknown };
+  const data = JSON.parse(raw) as { details?: unknown; note?: unknown; checkdown?: unknown };
   const details = Array.isArray(data.details) ? data.details.flatMap(row => {
     const item = row as Record<string, unknown>;
     return isAction(item.action) && typeof item.label === "string" && typeof item.frequency === "number" && typeof item.ev === "number"
       ? [{ action: item.action, label: item.label, frequency: item.frequency, ev: item.ev }] : [];
   }) : [];
-  return { kind: "solver", result, details, ...(typeof data.note === "string" ? { note: data.note } : {}) };
+  return { kind: "solver", result, details, ...(typeof data.note === "string" ? { note: data.note } : {}), ...(typeof data.checkdown === "boolean" ? { checkdown: data.checkdown } : {}) };
 }
 
 /** Street-total BB a solver size label stands for at this node ("bet 33%", "bet 3/2", "bet 2x", "allin"); null if unknown. */

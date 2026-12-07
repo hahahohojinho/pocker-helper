@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_INDEX_CHARS, MAX_SOLUTION_CHARS, parseFlopIndex, parseFlopSolution } from "./format";
 import { enumerateCanonicalFlops } from "./canonical";
-import { FIXTURE_BOARD, fixtureIndex, fixtureScenario, fixtureSolution } from "./fixture";
+import { FIXTURE_BOARD, fixtureIndex, fixtureLaterIndex, fixtureLaterScenario, fixtureScenario, fixtureSolution } from "./fixture";
 
 const parse = (overrides: Record<string, unknown> = {}) => parseFlopSolution(fixtureSolution(overrides), fixtureScenario.id, FIXTURE_BOARD);
 const rootNode = () => JSON.parse(fixtureSolution()).nodes[""];
@@ -24,6 +24,15 @@ describe("parseFlopIndex", () => {
   it("keeps only the known scenario fields", () => {
     const text = JSON.stringify({ ...JSON.parse(fixtureIndex()), scenarios: [{ ...fixtureScenario, extra: "x".repeat(1000) }] });
     expect(parseFlopIndex(text).scenarios[0]).toEqual(fixtureScenario);
+  });
+  it("keeps a later-street tree, including empty raise depths", () => {
+    expect(parseFlopIndex(fixtureLaterIndex()).scenarios[0]).toEqual(fixtureLaterScenario);
+    const later = (betSizesByStreet: unknown) => JSON.stringify({ ...JSON.parse(fixtureIndex()), scenarios: [{ ...fixtureScenario, betSizesByStreet }] });
+    // Only the bet depth must name a size; trailing raise depths may be empty (a bet-only street, dcfr-core rule).
+    expect(parseFlopIndex(later({ river: [[[1, 2]], [], []] })).scenarios[0].betSizesByStreet).toEqual({ river: [[[1, 2]], [], []] });
+    for (const invalid of [{ turn: [] }, { turn: [[]] }, { turn: [[], [[1, 2]]] }, { turn: [[[1, 2]], [], [[3, 5]]] }, { turn: [[[0, 1]]] }, { turn: [[[1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [1, 2]]] }, { turn: [[[1, 2]]], flop: [[[1, 2]]] }, {}, "x", []]) {
+      expect(() => parseFlopIndex(later(invalid))).toThrow(/betSizesByStreet/);
+    }
   });
   it("accepts the largest index the format allows", () => {
     const flops = enumerateCanonicalFlops().map(flop => flop.board);

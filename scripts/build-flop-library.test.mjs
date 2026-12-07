@@ -39,6 +39,16 @@ describe("arguments and requests", () => {
     expect(payload.request).toEqual({ board: "Kc7d2h", oopRange: "AA,KK", ipRange: "QQ", pot: 550, stacks: [9750, 9750], betSizes: spec.betSizes, maxRaises: 2, iterations: 50, timeBudgetMs: 1000 });
     expect(payload.nodes[3]).toEqual([{ action: "check" }, { action: "bet", size: [1, 2] }]);
   });
+  it("passes later-street sizes through and keeps older spec hashes", () => {
+    // Pinned: the checked-down library on disk (1.8 GB, no rebuilt data yet) must keep matching after new fields exist.
+    expect(specHash(spec)).toBe("8d4f6bbd723099f7");
+    const later = { ...spec, betSizesByStreet: { turn: [[[1, 2]], []], river: [[[1, 2]], []] } };
+    // A different tree is a different spec, so files solved for it can never answer for the checked-down one.
+    expect(specHash(later)).not.toBe(specHash(spec));
+    expect(specHash({ ...later, betSizesByStreet: { turn: [[[1, 2]], []] } })).not.toBe(specHash(later));
+    expect(buildNodesRequest(later, "Kc7d2h", options).request.betSizesByStreet).toEqual(later.betSizesByStreet);
+    expect(buildNodesRequest(spec, "Kc7d2h", options).request).not.toHaveProperty("betSizesByStreet");
+  });
 });
 
 describe("quantize", () => {
@@ -92,6 +102,20 @@ describe("runScenario", () => {
     await runScenario(spec, ["Kc7d2h"], opts, { solve: async () => adapterResult(), log: vi.fn(), stored: new Map(), onProgress: () => {} });
     expect(scanStored(spec, ["Kc7d2h"], opts.outDir).size).toBe(1);
     expect(scanStored({ ...spec, oopRange: "AA,KK,QQ" }, ["Kc7d2h"], opts.outDir).size).toBe(0);
+    // A checked-down file never stands in for a later-street spec.
+    expect(scanStored({ ...spec, betSizesByStreet: { river: [[[1, 2]], []] } }, ["Kc7d2h"], opts.outDir).size).toBe(0);
+  });
+  it("writes a solution for a later-street spec that the app can load", async () => {
+    const opts = tempOptions();
+    const later = { ...spec, betSizesByStreet: { turn: [[[1, 2]], []], river: [[[1, 2]], []] } };
+    const stored = scanStored(later, ["Kc7d2h"], opts.outDir);
+    const deps = { solve: vi.fn(async () => adapterResult()), log: vi.fn(), stored, onProgress: () => writeIndex([later], ["Kc7d2h"], new Map([[later.id, stored]]), opts.outDir) };
+    expect(await runScenario(later, ["Kc7d2h"], opts, deps)).toMatchObject({ solved: 1, failed: 0 });
+    expect(deps.solve.mock.calls[0][0].request.betSizesByStreet).toEqual(later.betSizesByStreet);
+    const index = parseFlopIndex(readFileSync(join(opts.outDir, "index.json"), "utf8"));
+    expect(index.scenarios[0]).toMatchObject({ betSizesByStreet: later.betSizesByStreet, specHash: specHash(later) });
+    const solution = parseFlopSolution(readFileSync(join(opts.outDir, spec.id, "Kc7d2h.json"), "utf8"), spec.id, "Kc7d2h");
+    expect(solution.build.specHash).toBe(specHash(later));
   });
 });
 

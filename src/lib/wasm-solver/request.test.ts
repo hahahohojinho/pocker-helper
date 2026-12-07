@@ -76,10 +76,25 @@ describe("wasm solve response",()=>{
     const turn={...input,board:["Js","Td","7c","2h"],laterStreets:{river:{betPercent:[33,75,150],raisePercent:[60]}}};
     expect(buildWasmSolveRequest(turn).betSizesByStreet).toEqual({river:[[[33,100],[3,4],[3,2]],[[3,5]]]});
     expect(buildWasmSolveRequest({...turn,laterStreets:undefined})).not.toHaveProperty("betSizesByStreet");
-    expect(()=>buildWasmSolveRequest({...input,laterStreets:turn.laterStreets})).toThrow(/turn/);
+    expect(()=>buildWasmSolveRequest({...input,laterStreets:turn.laterStreets})).toThrow(/earlier street/);
+    // A turn's own sizes belong to the solved street, not to a later one.
+    expect(()=>buildWasmSolveRequest({...turn,laterStreets:{turn:{betPercent:[50],raisePercent:[60]}}})).toThrow(/earlier street/);
     // After a bet and a raise the river tree is too large for the budget, so the river stays checked down.
     expect(buildWasmSolveRequest({...turn,history:[{role:"oop",action:"bet",amount:5}]})).toHaveProperty("betSizesByStreet");
     expect(buildWasmSolveRequest({...turn,history:[{role:"oop",action:"bet",amount:5},{role:"ip",action:"raise",amount:20}]})).not.toHaveProperty("betSizesByStreet");
+  });
+  it("bets the turn and river from a flop solve (P0-4 library tree)",()=>{
+    const flop={...input,board:["Js","Td","7c"],laterStreets:{turn:{betPercent:[50],raisePercent:[]},river:{betPercent:[50],raisePercent:[]}}};
+    // A single depth repeats for raises (dcfr-solver uses the last one), so bet-only needs the explicit empty raise depth.
+    expect(buildWasmSolveRequest(flop).betSizesByStreet).toEqual({turn:[[[1,2]],[]],river:[[[1,2]],[]]});
+    // The same sizes with a raise on each street.
+    expect(buildWasmSolveRequest({...flop,laterStreets:{turn:{betPercent:[50],raisePercent:[60]},river:{betPercent:[50],raisePercent:[60]}}}).betSizesByStreet)
+      .toEqual({turn:[[[1,2]],[[3,5]]],river:[[[1,2]],[[3,5]]]});
+    // Only one later street asked for: the other one stays checked down.
+    expect(buildWasmSolveRequest({...flop,laterStreets:{river:{betPercent:[50],raisePercent:[]}}}).betSizesByStreet).toEqual({river:[[[1,2]],[]]});
+    // A river solve has no later street at all.
+    expect(()=>buildWasmSolveRequest({...input,laterStreets:{river:{betPercent:[50],raisePercent:[]}}})).toThrow(/earlier street/);
+    expect(()=>buildWasmSolveRequest({...flop,laterStreets:{turn:{betPercent:[],raisePercent:[]}}})).toThrow(/at least one bet size/);
   });
   it("passes the all-in rule and a rake in solver chips only when set",()=>{
     expect(buildWasmSolveRequest({...input,allInPotRatio:0,rake:{percent:5,capBb:3}})).toMatchObject({allinPotRatio:0,rake:{percent:5,capChips:300}});

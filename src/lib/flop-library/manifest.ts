@@ -5,6 +5,7 @@ import type { TableSize } from "../preflop-packs";
 import { postflopOrder } from "../postflop-machine";
 import { inferRangeFromPreflop } from "../range-model";
 import { getSolverPreset } from "../solver-presets";
+import type { LaterStreetSizes } from "../wasm-solver/request";
 import { buildWasmSolveRequest } from "../wasm-solver/request";
 import { enumerateCanonicalFlops } from "./canonical";
 import type { FlopScenario } from "./format";
@@ -12,14 +13,21 @@ import type { FlopScenario } from "./format";
 /**
  * A heads-up pot the library precomputes; everyone else folds. Single-raised: `caller` calls the open. 3-bet pot:
  * `caller` 3-bets to `threeBetSize` and the opener calls.
+ *
+ * `laterStreets` turns on P0-4: the flop solve also bets the turn and/or river. Unset keeps the checked-down tree the
+ * existing library was built with, so old solution files stay valid (the spec hash covers these sizes).
  */
-export interface ScenarioDef { id: string; label: string; tableSize: TableSize; stack: number; opener: Position; caller: Position; openSize: number; threeBetSize?: number; }
+export interface ScenarioDef { id: string; label: string; tableSize: TableSize; stack: number; opener: Position; caller: Position; openSize: number; threeBetSize?: number; laterStreets?: LaterStreetSizes; }
 
 /** Seat order as the table helper lays it out; seat indexes feed the recorded actions. */
 const SEATS: Record<TableSize, Position[]> = { 6: ["BTN", "SB", "BB", "UTG", "HJ", "CO"], 8: ["BTN", "SB", "BB", "UTG", "UTG+1", "MP", "HJ", "CO"] };
 const ACTION_ORDER: Record<TableSize, Position[]> = { 6: ["UTG", "HJ", "CO", "BTN", "SB", "BB"], 8: ["UTG", "UTG+1", "MP", "HJ", "CO", "BTN", "SB", "BB"] };
 
-/** First priority: the most common heads-up pots at 6-max 100bb, with the solved packs' open sizes. */
+/** First priority: the most common heads-up pots at 6-max 100bb, with the solved packs' open sizes.
+ *
+ * No def sets `laterStreets` yet: the P0-4 rebuild is waiting for a scope decision, and until it has run the existing
+ * checked-down library must keep matching (setting it here changes the spec hash, so the old files stop answering).
+ */
 export const SCENARIO_DEFS: readonly ScenarioDef[] = [
   { id: "6max-100bb-srp-btn-bb", label: "BTN vs BB SRP 100bb", tableSize: 6, stack: 100, opener: "BTN", caller: "BB", openSize: 2.5 },
   { id: "6max-100bb-srp-co-bb", label: "CO vs BB SRP 100bb", tableSize: 6, stack: 100, opener: "CO", caller: "BB", openSize: 2.5 },
@@ -62,6 +70,9 @@ export function scenarioActions(def: ScenarioDef): PlayerAction[] {
 /**
  * The scenario exactly as the postflop panel would send it to the native solver: same ranges (inferred from the
  * installed preflop pack), pot, stacks, and flop bet tree. Flops and the spec hash are added by the library build.
+ *
+ * The later-street sizes come from the scenario def, not from the live preset: a rebuild with `laterStreets` set is a
+ * different spec (new hash), and only a request that asks for those streets (or for none) can use its files.
  */
 export function buildScenarioSpec(def: ScenarioDef, generatedAt: string): Omit<FlopScenario, "specHash"> {
   const seats = SEATS[def.tableSize];
@@ -79,10 +90,13 @@ export function buildScenarioSpec(def: ScenarioDef, generatedAt: string): Omit<F
     board: ["2c", "3d", "4h"], heroHole: ["5s", "6s"], oopRange: range(oopSeat), ipRange: range(ipSeat),
     pot: preflop.pot, stacks: { oop: remaining(oopSeat), ip: remaining(ipSeat) }, history: [],
     iterations: preset.iterations, betPercent: preset.tree.betPercent, raisePercent: preset.tree.raisePercent,
+    ...(def.laterStreets ? { laterStreets: def.laterStreets } : {}),
   });
   return {
     id: def.id, label: def.label, oop: seats[oopSeat], ip: seats[ipSeat], pot: request.pot, stacks: request.stacks,
-    betSizes: request.betSizes, maxRaises: request.maxRaises, oopRange: request.oopRange, ipRange: request.ipRange, flops: [], generatedAt,
+    betSizes: request.betSizes, maxRaises: request.maxRaises,
+    ...(request.betSizesByStreet ? { betSizesByStreet: request.betSizesByStreet } : {}),
+    oopRange: request.oopRange, ipRange: request.ipRange, flops: [], generatedAt,
   };
 }
 

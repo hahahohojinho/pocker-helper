@@ -84,8 +84,9 @@ Before solving, `tools/dcfr-core/src/estimate.rs` walks the betting tree with dc
 
 Until 2026-11-26 dcfr-core gave bet sizes only to the solved street; every later street was check-only (all-in at SPR <= 1). A turn solve therefore checked the river down, and flop solves (live and the flop library) checked the turn and river down. The exploitability figures above for turns and flops measure that reduced game.
 
-- Request field `betSizesByStreet: {turn?, river?}` (same `[depth][size]` fractions and limits as `betSizes`) gives sizes to streets after the board's street; a street left out stays check-only. Sizes for the solved or an earlier street are rejected.
-- Presets (`src/lib/solver-presets.ts`): native river 33/75/150% bets with a 60% raise; native turn 50% / 60% plus river 50% / 60%. The browser solver and native flops (including the flop library, whose spec hash depends on the tree) keep the single-size tree with later streets checked down, and the panel labels those results `이후 스트리트 체크다운 근사`.
+- Request field `betSizesByStreet: {turn?, river?}` (same `[depth][size]` fractions and limits as `betSizes`) gives sizes to streets after the board's street; a street left out stays check-only. Sizes for the solved or an earlier street are rejected. A flop solve may name both `turn` and `river` (the P0-4 flop library tree).
+- A trailing empty raise depth means a bet-only street: dcfr-solver repeats a street's last depth for deeper raises, so `[[1/2]]` also raises 50% and `[[1/2],[]]` is the only spelling of "bet 50%, no sized raise" (all-in only under `allinPotRatio`). `src/lib/wasm-solver/request.ts` writes the empty depth for a preset street whose `raisePercent` is empty.
+- Presets (`src/lib/solver-presets.ts`): native river 33/75/150% bets with a 60% raise; native turn 50% / 60% plus river 50% / 60%. The browser solver and native flops (including the flop library, whose spec hash depends on the tree) keep the single-size tree with later streets checked down, and the panel labels those results `이후 스트리트 체크다운 근사` unless the answering flop-library spec itself bet the later streets (it reports `checkdown: false`, so a rebuilt P0-4 scenario drops the label).
 - Measured (native adapter, 12 threads, board JsTd7c2h(3d), pot 650, stacks 9750, SRP BB vs BTN and wide vs wide ranges):
 
 | Tree | Budget | Iterations | Exploitability (% pot) |

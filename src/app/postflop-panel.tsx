@@ -184,10 +184,11 @@ export default function PostflopPanel({positions,preflopActions,stacks,heroSeat,
   const solverActions=solverResult?attachActionEvs(solverResult.actions,estimatedEvs):[];
   const multiwayResult=solverResult?.source==="multiway-native";
   const convergence=exploitabilityLevel(multiwayResult?solverResult?.maxBrGain:solverResult?.exploitability);
-  // Heads-up DCFR results whose tree had no betting after this street (flop library included).
+  // Heads-up DCFR results whose tree had no betting after this street (flop library included). A library answer reports
+  // the tree it was really solved with, so a rebuilt scenario drops the label even though the live flop preset is cheap.
   const headsUpBackend=solverResult?.source==="dcfr-wasm"?"wasm":solverResult?.source==="dcfr-native"||solverResult?.source==="flop-library"?"native":null;
   const turnAggressions=streetActions.filter(action=>action.type==="bet"||action.type==="raise").length;
-  const checkdownTree=headsUpBackend!==null&&(laterStreetsCheckedDown(headsUpBackend,street)||(street==="turn"&&turnAggressions>MAX_TURN_AGGRESSIONS_WITH_RIVER));
+  const checkdownTree=headsUpBackend!==null&&(solverResult?.checkdown??(laterStreetsCheckedDown(headsUpBackend,street)||(street==="turn"&&turnAggressions>MAX_TURN_AGGRESSIONS_WITH_RIVER)));
   let solverNode:ReturnType<typeof createSolverNode>|null=null;
   try{solverNode=createSolverNode({street,heroHole:holeCards,board:board.slice(0,boardCount).filter(Boolean),pot,toCall,effectiveStack,candidateActions:allowed});}catch{solverNode=null;}
   let localRootNode:ReturnType<typeof createSolverNode>|null=null;
