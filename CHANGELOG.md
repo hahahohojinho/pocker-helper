@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased - feat/self-play-hu-cache (2026-12-07)
+
+### Heads-up self play: postflop order
+- Two-player self play follows heads-up rules after the flop: the SB slot is the button, the BB acts first, the dealer marker sits on the SB, and an odd cent in a chop goes to the BB. Hand replay takes a `headsUp` option (rejected unless the flop is SB vs BB); `settleHand` takes the button seat (default slot 0, unchanged for other callers).
+- Why only postflop: the preflop solver supports 6 or 8 players; real heads-up packs need a 2-player extension and several training runs, which the user deferred. Preflop advice and the postflop ranges stay 6-max SB vs BB and are labelled APPROX HU.
+
+### Per-street solve cache for heads-up self play
+- dcfr-core requests may add `export {combos (1-6), maxNodes (1-24)}`; the result then carries `streetNodes`, the later decision nodes of the solved street (breadth first, found by replaying the game rules because the solver's node index does not separate streets) with each listed hand's strategy and EVs. Self play exports the live seats' hands (flop 4, turn 12, river 24 nodes) and answers a later decision from them only when its own request would run the same solve, so a hit never changes an answer (wasm test: cached answer equals a fresh solve within 0.001).
+- Observed bets and raises whose chip amount a base size already produces are encoded as that size instead of a new fraction, so a 33% bet button keeps the solver's 33% node (also fewer extra sizes in the main panel's trees).
+- Measured native overhead (2 boards): flop +0 s, turn ~+0.5 s, river ~0 s.
+- Reviews: security (MEDIUM) - the export ran after the deadline without a bound; it now stops at the budget + 1 s natively (wasm relies on the node cap). Hardening: the cache reads own keys only. Code review - heads-up odd cent went to the SB; fixed.
+- The adapter exe and the wasm must be rebuilt with this frontend; older binaries reject the `export` field.
+
 ## Unreleased - fix/solver-quality (2026-10-11)
 
 ### Flop library complete (2026-11-13)
