@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, createHand, handTurn, type SelfPlayHand } from "./hand-state";
-import { adviceKey, checkedDown, gradePostflop, headsUpRequest, labelAmount, parsePostflopAdvice, streetStartSeats } from "./postflop-advice";
+import { applyAction, createHand, handTurn, positionsOf, type SelfPlayHand } from "./hand-state";
+import { adviceKey, checkedDown, gradePostflop, headsUpRequest, labelAmount, parsePostflopAdvice, streetStartRange, streetStartSeats } from "./postflop-advice";
 import type { PostflopActionType } from "../postflop-machine";
 import type { PlayerActionType } from "../game-state";
 
@@ -33,6 +33,18 @@ describe("headsUpRequest", () => {
     // Whatever the BTN holds, the BB's request is the same.
     const swapped = { ...hand, holeCards: hand.holeCards.map((cards, seat) => seat === 0 ? ["2c", "3d"] as [string, string] : cards) };
     expect(adviceKey(headsUpRequest(swapped, postflopTurn(swapped), hand.holeCards[turn.seat]!, "native")!)).toBe(adviceKey(request!));
+  });
+  it("puts the heads-up button (SB) in position", () => {
+    const hand = play(createHand({ seed: 11, handNo: 0, stacks: [100, 100] }), [["limp", 1], ["check", 0]]);
+    const turn = postflopTurn(hand);
+    expect(turn.position).toBe("BB");
+    const request = headsUpRequest(hand, turn, hand.holeCards[turn.seat]!, "native")!;
+    // The BB is out of position: its range is the solver's OOP range, the SB's the IP range.
+    const actor = { seat: turn.seat, hole: hand.holeCards[turn.seat]! };
+    const sbSeat = positionsOf(hand).indexOf("SB");
+    expect(request.oopRange).toBe(streetStartRange(hand, "flop", turn.seat, actor));
+    expect(request.ipRange).toBe(streetStartRange(hand, "flop", sbSeat, actor));
+    expect(request.oopRange).not.toBe(request.ipRange);
   });
   it("returns null when the street started with more than two players", () => {
     const hand = play(createHand({ seed: 8, handNo: 0, stacks: [100, 100, 100] }), [["limp", 1], ["limp", 1], ["check", 0]]);

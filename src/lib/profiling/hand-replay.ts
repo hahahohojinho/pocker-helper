@@ -1,7 +1,7 @@
 import type { Street } from "../game-state";
 import { bestHandScore, parseCard, type Card } from "../equity";
 import { deriveBettingState, nextPosition, validatePreflopAction, type BettingState } from "../preflop-machine";
-import { postflopOrder } from "../postflop-machine";
+import { headsUpPostflopOrder, postflopOrder } from "../postflop-machine";
 import { buildPostflopContext, nextPostflopActor, validatePostflopActionV2, type PostflopContext } from "../postflop-hand-state";
 import type { HandRecordV1 } from "./hand-record";
 import { NO_ANTE, postAntes, type PostedAntes } from "../antes";
@@ -29,10 +29,10 @@ export function recordAntes(record: HandRecordV1): PostedAntes {
 }
 
 /** The postflop view the table helper builds after preflop, reproduced from the record. */
-function postflopSetup(record: HandRecordV1, preflopState: BettingState) {
+function postflopSetup(record: HandRecordV1, preflopState: BettingState, headsUp: boolean) {
   const positions = record.seats.map(seat => seat.position);
   const activeSeats = positions.map((_, seat) => seat).filter(seat => !preflopState.foldedSeats.has(seat));
-  const order = postflopOrder(positions, new Set([...preflopState.foldedSeats, ...preflopState.allInSeats]));
+  const order = (headsUp ? headsUpPostflopOrder : postflopOrder)(positions, new Set([...preflopState.foldedSeats, ...preflopState.allInSeats]));
   const { playStacks } = recordAntes(record);
   const initialRemaining = record.seats.map(seat => Math.max(0, playStacks[seat.seat] - (preflopState.contributions.get(seat.seat) ?? 0)));
   const contextAt = (actions: HandRecordV1["postflop"], street: PostflopStreet) =>
@@ -119,9 +119,10 @@ function checkWinners(record: HandRecordV1, end: HandEnd, preflopState: BettingS
 /**
  * Replays a parsed record through the same validators as the table helper, so only legal action sequences are
  * stored, and reports whether and how the hand ended. `checkWinners: false` skips the winner check, for a UI that
- * needs to know who is still in before the winners are chosen.
+ * needs to know who is still in before the winners are chosen. `headsUp` replays a two-player table (only SB and BB
+ * reach the flop) with the heads-up postflop order, the big blind first.
  */
-export function replayHandRecord(record: HandRecordV1, options: { checkWinners: boolean } = { checkWinners: true }): ReplayResult {
+export function replayHandRecord(record: HandRecordV1, options: { checkWinners: boolean; headsUp?: boolean } = { checkWinners: true }): ReplayResult {
   const antes = recordAntes(record);
   if (antes.shortSeats.length) return invalid("a seat cannot cover its ante and blind");
   const preflopError = replayPreflop(record);
@@ -137,7 +138,9 @@ export function replayHandRecord(record: HandRecordV1, options: { checkWinners: 
   if (preflopLive.length <= 1) {
     end = { finished: true, pending: "", endStreet: "preflop", showdown: false, liveSeats: preflopLive };
   } else {
-    const setup = postflopSetup(record, preflopState);
+    const headsUp = options.headsUp === true;
+    if (headsUp && !preflopLive.every(seat => positions[seat] === "SB" || positions[seat] === "BB")) return invalid("heads-up order needs a SB vs BB flop");
+    const setup = postflopSetup(record, preflopState, headsUp);
     const replay = replayPostflop(record, setup);
     if ("error" in replay) return invalid(replay.error);
     const street = streets[replay.street];

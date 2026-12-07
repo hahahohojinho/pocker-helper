@@ -1,7 +1,8 @@
 import { calculateEquity } from "../equity";
 import { conditionRangeOnPostflop, inferRangeFromPreflop } from "../range-model";
 import { rangesAndEquity } from "../self-play/model-advice";
-import { BOARD_COUNT, postflopSetup, preflopState, SLOT_POSITIONS, type PostflopStreet, type SelfPlayHand } from "../self-play/hand-state";
+import { BOARD_COUNT, postflopSetup, preflopState, type PostflopStreet, type SelfPlayHand } from "../self-play/hand-state";
+import { SLOT_POSITIONS, SOLO_TABLE_SIZE } from "./session";
 
 export type PublicStreet = "preflop" | PostflopStreet;
 /** Sample sizes per opponent before the table-size budget below; about +-1.5%p with one opponent. */
@@ -25,7 +26,7 @@ export function liveSeatsAt(hand: SelfPlayHand, street: PublicStreet): number[] 
  * this board. It is the recorder's action baseline, not solver GTO data.
  */
 export function publicRange(hand: SelfPlayHand, street: PublicStreet, seat: number): string {
-  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: SLOT_POSITIONS[seat], stack: hand.startStacks[seat], tableSize: 6 }).text;
+  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: SLOT_POSITIONS[seat], stack: hand.startStacks[seat], tableSize: SOLO_TABLE_SIZE }).text;
   if (street === "preflop") return preflop;
   const actions = hand.postflop.filter(action => action.seat === seat).map(action => action.type);
   return conditionRangeOnPostflop({ rangeText: preflop, boardCodes: hand.board.slice(0, BOARD_COUNT[street]), actions });

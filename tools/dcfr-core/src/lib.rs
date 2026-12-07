@@ -6,12 +6,14 @@ mod nodes;
 mod request;
 mod run;
 mod solve;
+mod street;
 
 use serde_json::json;
 
 pub use estimate::{estimate, TreeEstimate};
 pub use nodes::{solve_nodes_json, MAX_NODES};
 pub use run::{plan_iterations, MIN_ITERATIONS};
+pub use street::{MAX_EXPORT_COMBOS, MAX_EXPORT_NODES};
 pub use request::{SolveRequest, MAX_REQUEST_BYTES};
 #[doc(hidden)]
 pub use solve::subgame_config as subgame_config_for;

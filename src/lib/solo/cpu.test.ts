@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerActionType } from "../game-state";
 import type { PostflopActionType } from "../postflop-machine";
-import { applyAction, handTurn, SLOT_POSITIONS, type HandTurn, type SelfPlayHand } from "../self-play/hand-state";
+import { applyAction, handTurn, type HandTurn, type SelfPlayHand } from "../self-play/hand-state";
 import { finishHand } from "../self-play/settlement";
 import { NO_RAKE } from "../table-config";
 import { cpuAction, cpuRandom } from "./cpu";
-import { createSoloHand, heroSeatOf, heroSlotFor } from "./session";
+import { createSoloHand, heroSeatOf, heroSlotFor, SLOT_POSITIONS } from "./session";
 
 type ActiveTurn = Exclude<HandTurn, { kind: "over" }>;
 

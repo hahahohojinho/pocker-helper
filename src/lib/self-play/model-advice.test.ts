@@ -25,6 +25,7 @@ describe("modelAdvice", () => {
     const turn = postflopTurn(hand);
     const advice = modelAdvice(hand, turn, hand.holeCards[turn.seat]!);
     expect(advice.kind).toBe("model");
+    expect(advice.note).toContain("레인지 대비 equity");
     expect(advice.details.map(row => row.action)).toContain("check");
     const bets = advice.details.filter(row => row.action === "bet");
     expect(bets.length).toBeGreaterThanOrEqual(5);
@@ -34,7 +35,8 @@ describe("modelAdvice", () => {
     const grade = gradePostflop(advice, "bet", bets[1].amount!, turn.context, turn.seat);
     expect(grade?.chosenLabel).toBe(bets[1].label);
     expect(grade!.evLoss).toBeGreaterThanOrEqual(0);
-  });
+    // Six sizes, each valued against up to eight caller subsets: about 1.5 s alone, slower beside the solver suites.
+  }, 20_000);
 });
 
 describe("multiwayRequest", () => {

@@ -26,6 +26,9 @@ describe("parseHandRecord", () => {
 });
 
 describe("replayHandRecord", () => {
+  it("refuses the heads-up order for a flop that is not SB vs BB", () => {
+    expect(replayHandRecord(srpToShowdown(), { checkWinners: false, headsUp: true })).toMatchObject({ ok: false, message: "heads-up order needs a SB vs BB flop" });
+  });
   it("finishes a hand that folds around preflop", () => {
     const result = replayHandRecord(makeHand({ preflop: [[3, "fold"], [4, "fold"], [5, "open", 2.5], [0, "fold"], [1, "fold"], [2, "fold"]], winners: [5] }));
     expect(result).toMatchObject({ ok: true, end: { finished: true, endStreet: "preflop", showdown: false, liveSeats: [5] } });

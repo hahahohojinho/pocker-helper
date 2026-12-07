@@ -13,6 +13,16 @@ describe("wasm solve request",()=>{
     expect(request.history).toEqual([{action:"bet",size:[6,5]}]);
     expect(request.betSizes[0]).toEqual([[1,2],[6,5]]);
   });
+  it("encodes an observed amount the solver reaches with a base size as that size",()=>{
+    // 33% of a 5.5BB pot: the solver bets round(550 * 33 / 100) = 182 chips, the 1.82BB the bet button offers.
+    const request=buildWasmSolveRequest({...input,pot:5.5,betPercent:[33,75],history:[{role:"oop",action:"bet",amount:1.82}]});
+    expect(request.history).toEqual([{action:"bet",size:[33,100]}]);
+    expect(request.betSizes[0]).toEqual([[33,100],[3,4]]);
+    // A raise snaps the same way: bet 1.82, raise 60% of the pot after calling (550 + 182 + 182 = 914 -> 548) to 7.30.
+    const raise=buildWasmSolveRequest({...input,pot:5.5,betPercent:[33],raisePercent:[60],history:[{role:"oop",action:"bet",amount:1.82},{role:"ip",action:"raise",amount:7.3}]});
+    expect(raise.history.at(-1)).toEqual({action:"raise",size:[3,5]});
+    expect(raise.betSizes[1]).toEqual([[3,5]]);
+  });
   it("encodes a raise as the increment over the bet divided by the pot after calling",()=>{
     // Pot 10, OOP bets 5, IP raises to 20: increment 15 over pot-after-call 10 + 5 + 5 = 20 -> 3/4.
     const request=buildWasmSolveRequest({...input,history:[{role:"oop",action:"check",amount:0},{role:"ip",action:"bet",amount:5},{role:"oop",action:"raise",amount:20}]});

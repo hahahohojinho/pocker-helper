@@ -2,7 +2,12 @@ import type { PlayerAction, PlayerActionType } from "../game-state";
 import type { Position } from "../preflop";
 import { positionOrder } from "../preflop-machine";
 import { dealHand } from "../self-play/deck";
-import { MAX_PLAYERS, MIN_PLAYERS, occupiedSlots, SLOT_POSITIONS, undoAction, type SelfPlayHand } from "../self-play/hand-state";
+import { MIN_PLAYERS, occupiedSlots, slotPositions, undoAction, type SelfPlayHand } from "../self-play/hand-state";
+
+/** Solo study seats 2-6 players on the 6-max slots (self play also offers 7-8 on the 8-max table). */
+export const SOLO_TABLE_SIZE = 6;
+export const SOLO_MAX_PLAYERS = 6;
+export const SLOT_POSITIONS = slotPositions(SOLO_TABLE_SIZE);
 
 /** The hero is always player 0, so stacks and settlement stay indexed by player the same way every hand. */
 export const HERO_PLAYER = 0;
@@ -54,7 +59,7 @@ export function rewindToHero(hand: SelfPlayHand, heroSeat: number, limit = 200):
  */
 export function createSoloHand(input: { seed: number; handNo: number; stacks: readonly number[]; heroSlot: number }): SelfPlayHand {
   const players = input.stacks.length;
-  if (!Number.isInteger(players) || players < MIN_PLAYERS || players > MAX_PLAYERS) throw new Error(`인원은 ${MIN_PLAYERS}-${MAX_PLAYERS}명입니다.`);
+  if (!Number.isInteger(players) || players < MIN_PLAYERS || players > SOLO_MAX_PLAYERS) throw new Error(`인원은 ${MIN_PLAYERS}-${SOLO_MAX_PLAYERS}명입니다.`);
   const occupied = occupiedSlots(players);
   if (!occupied.includes(input.heroSlot)) throw new Error(`${players}인 테이블에 ${SLOT_POSITIONS[input.heroSlot]} 자리는 없습니다.`);
   // Hero at its own seat, the rest clockwise (slot 0 = BTN) from there, so seat order stays the engine's action order.
@@ -68,5 +73,5 @@ export function createSoloHand(input: { seed: number; handNo: number; stacks: re
   const preflop: PlayerAction[] = positionOrder(SLOT_POSITIONS).map(position => SLOT_POSITIONS.indexOf(position))
     .filter(slot => seatPlayer[slot] === null)
     .map((slot, index) => ({ id: `empty-${index}`, street: "preflop", seat: slot, position: SLOT_POSITIONS[slot], type: "fold" as PlayerActionType, amount: 0, implicit: true }));
-  return { seed: input.seed, handNo: input.handNo, seatPlayer, startStacks, holeCards: deal.holeCards, board: deal.board, preflop, postflop: [] };
+  return { tableSize: SOLO_TABLE_SIZE, seed: input.seed, handNo: input.handNo, seatPlayer, startStacks, holeCards: deal.holeCards, board: deal.board, preflop, postflop: [] };
 }

@@ -28,7 +28,7 @@ function layerWinners(record: HandRecordV1, eligible: number[], chosen: readonly
  * winners (odd cents to the first winner left of the button), uncalled chips returned. Rake (capped, only when the
  * hand saw a flop) leaves the table; every other chip is conserved.
  */
-export function settleHand(record: HandRecordV1, end: HandEnd, preflopState: BettingState, rakeSetting: RakeSetting = NO_RAKE): Settlement {
+export function settleHand(record: HandRecordV1, end: HandEnd, preflopState: BettingState, rakeSetting: RakeSetting = NO_RAKE, buttonSeat = 0): Settlement {
   if (!end.finished) return { ok: false, message: "핸드가 아직 끝나지 않았습니다." };
   const starts = record.seats.map(seat => toCents(seat.startStack));
   // Antes are dead money: they leave every stack up front and join the main pot, outside the betting layers.
@@ -61,9 +61,10 @@ export function settleHand(record: HandRecordV1, end: HandEnd, preflopState: Bet
     const winners = layerWinners(record, pot.eligibleSeats, record.winners);
     if (!winners) return { ok: false, message: "사이드팟 승자를 정할 수 없습니다. 공개 카드를 입력하거나 승자를 선택하세요." };
     const share = Math.floor(amount / winners.length);
-    // Slot 0 is the button: odd cents go clockwise from the seat after it.
+    // Odd cents go clockwise from the seat after the button (slot 0, or the SB slot heads-up).
     const seatCount = record.seats.length;
-    const ordered = [...winners].sort((left, right) => (left - 1 + seatCount) % seatCount - (right - 1 + seatCount) % seatCount);
+    const afterButton = (seat: number) => (seat - buttonSeat - 1 + seatCount) % seatCount;
+    const ordered = [...winners].sort((left, right) => afterButton(left) - afterButton(right));
     ordered.forEach((seat, index) => { payouts[seat] += share + (index === 0 ? amount - share * winners.length : 0); });
   }
   const stacks = playable.map((play, seat) => (play - committed[seat] + payouts[seat]) / 100);

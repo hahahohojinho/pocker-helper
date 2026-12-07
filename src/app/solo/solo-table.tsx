@@ -7,7 +7,7 @@ import type { Position } from "@/lib/preflop";
 import type { PostflopActionType } from "@/lib/postflop-machine";
 import { bucketOrder, loadPreflopPack } from "@/lib/preflop-packs";
 import { createSeed } from "@/lib/self-play/deck";
-import { applyAction, canUndo, committedBySeat, handTurn, MAX_PLAYERS, MIN_PLAYERS, SLOT_POSITIONS, visibleBoard, type HandTurn, type SelfPlayHand } from "@/lib/self-play/hand-state";
+import { applyAction, canUndo, committedBySeat, handTurn, MIN_PLAYERS, visibleBoard, type HandTurn, type SelfPlayHand } from "@/lib/self-play/hand-state";
 import { preflopAdvice } from "@/lib/self-play/preflop-advice";
 import { carryStacks, finishHand } from "@/lib/self-play/settlement";
 import { NO_RAKE } from "@/lib/table-config";
@@ -15,7 +15,7 @@ import { cpuAction } from "@/lib/solo/cpu";
 import { equityNow } from "@/lib/solo/ranges";
 import { postflopCoachView, potOddsOf, preflopCoachView, type CoachView, type PostflopAdviceState } from "@/lib/solo/coach";
 import { handReview, type HeroDecisionRecord } from "@/lib/solo/review";
-import { createSoloHand, handSeed, heroSeatOf, heroSlotFor, rewindToHero, seatablePositions } from "@/lib/solo/session";
+import { createSoloHand, handSeed, heroSeatOf, heroSlotFor, rewindToHero, seatablePositions, SLOT_POSITIONS, SOLO_MAX_PLAYERS } from "@/lib/solo/session";
 import { seatCoordinates } from "../table-ui";
 import PlayingCard from "../playing-card";
 import PlayDock, { ACTION_LABELS, type ActionType } from "../play-dock";
@@ -52,7 +52,7 @@ function SetupScreen({ onStart }: { onStart: (players: number, position: Positio
     <p className="eyebrow">Solo study</p><h1>내 자리에서<br/>한 핸드씩.</h1>
     <p className="lobby-description">히어로 자리를 고르면 나머지는 CPU가 채웁니다. 내 차례마다 추천 액션·빈도·EV와 팟 오즈·에퀴티를 보여주고, 내 선택을 코치와 비교해 기록합니다.</p>
     <div className="sp-setup">
-      <label>인원<select value={players} onChange={event => { const next = Number(event.target.value); setPlayers(next); const allowed = seatablePositions(next); if (!allowed.includes(chosen)) setPosition(allowed[0]); }}>{Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, index) => index + MIN_PLAYERS).map(count => <option key={count} value={count}>{count}명</option>)}</select></label>
+      <label>인원<select value={players} onChange={event => { const next = Number(event.target.value); setPlayers(next); const allowed = seatablePositions(next); if (!allowed.includes(chosen)) setPosition(allowed[0]); }}>{Array.from({ length: SOLO_MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, index) => index + MIN_PLAYERS).map(count => <option key={count} value={count}>{count}명</option>)}</select></label>
       <label>내 포지션<select value={chosen} onChange={event => setPosition(event.target.value as Position)}>{positions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       <label>시작 스택 BB<input type="number" min="2" max={MAX_START_STACK} value={stack} onChange={event => setStack(event.target.value)} /></label>
       <label>시드 (비우면 무작위)<input inputMode="numeric" value={seed} onChange={event => setSeed(event.target.value)} /></label>

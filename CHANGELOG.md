@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased - feat/self-play-hu-cache (2026-12-07)
+
+### Merged into master with flop-library-loading and solo-study-coach (2026-12-07)
+- Self play checks the flop library first, then the street cache, then solves live.
+- Solo study keeps its 6-max table (2-6 players) while self play offers 7-8; 2-player solo hands use heads-up postflop order (the big blind acts first after the flop).
+
+### MODEL EV: range-based fold rates
+- Before: opponents folded at each size's bluff break-even rate, so every bet beat a check for any hand with equity (a 13% equity hand rated all-in above check in a 5-way pot).
+- Now each opponent folds the combos whose equity against the bettor's bet-conditioned range is below the call price, and calls with the rest; called equity uses exactly those calling combos. Self-play MODEL EV and the postflop panel use it; break-even remains the fallback when a range cannot be valued. Exploit advice keeps its tendency-based folds.
+- New: `src/lib/range-folds.ts`, `comboEquitiesVsRange` (range-equity.ts), optional `callingRanges` in `estimateSubsetEquities`, exported `aggressionSizing` and `foldSource` label in decision-ev.ts.
+
+### Self play at 7-8 handed tables
+- The setup offers 2-8 players. Up to six keep the 6-max slots exactly as before; seven or eight sit at the 8-max slots (BTN, SB, BB, UTG, UTG+1, MP, HJ, CO), seven with UTG empty and folded up front (APPROX TABLE). Preflop advice uses the 8-max packs, range inference and the settled hand record use the 8-max table, and the 8-seat layout uses smaller seats.
+- Why: the user plays full 6-8 handed tables alone to practise as in real games, not two-player games.
+- Reviews: code and security reviews found no issues.
+- Found while checking (not changed): the MODEL EV used for 4+ player pots values every bet above a check for any hand with equity, because opponents are assumed to fold at each size's break-even rate.
+
+### Heads-up self play: postflop order
+- Two-player self play follows heads-up rules after the flop: the SB slot is the button, the BB acts first, the dealer marker sits on the SB, and an odd cent in a chop goes to the BB. Hand replay takes a `headsUp` option (rejected unless the flop is SB vs BB); `settleHand` takes the button seat (default slot 0, unchanged for other callers).
+- Why only postflop: the preflop solver supports 6 or 8 players; real heads-up packs need a 2-player extension and several training runs, which the user deferred. Preflop advice and the postflop ranges stay 6-max SB vs BB and are labelled APPROX HU.
+
+### Per-street solve cache for heads-up self play
+- dcfr-core requests may add `export {combos (1-6), maxNodes (1-24)}`; the result then carries `streetNodes`, the later decision nodes of the solved street (breadth first, found by replaying the game rules because the solver's node index does not separate streets) with each listed hand's strategy and EVs. Self play exports the live seats' hands (flop 4, turn 12, river 24 nodes) and answers a later decision from them only when its own request would run the same solve, so a hit never changes an answer (wasm test: cached answer equals a fresh solve within 0.001).
+- Observed bets and raises whose chip amount a base size already produces are encoded as that size instead of a new fraction, so a 33% bet button keeps the solver's 33% node (also fewer extra sizes in the main panel's trees).
+- Measured native overhead (2 boards): flop +0 s, turn ~+0.5 s, river ~0 s.
+- Reviews: security (MEDIUM) - the export ran after the deadline without a bound; it now stops at the budget + 1 s natively (wasm relies on the node cap). Hardening: the cache reads own keys only. Code review - heads-up odd cent went to the SB; fixed.
+- The adapter exe and the wasm must be rebuilt with this frontend; older binaries reject the `export` field.
+
 ## Unreleased - feat/solo-study-coach (2026-12-04)
 
 ### Solo study: hero vs a CPU table, with a live coach (`/solo`)

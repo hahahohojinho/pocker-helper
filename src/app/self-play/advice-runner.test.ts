@@ -4,6 +4,7 @@ import { INDEX_CONTRACT, SOLUTION_CONTRACT } from "@/lib/flop-library/format";
 import { resetFlopLibraryCache } from "@/lib/flop-library/loader";
 import { applyAction, createHand, handTurn, type SelfPlayHand } from "@/lib/self-play/hand-state";
 import { gradePostflop, headsUpRequest } from "@/lib/self-play/postflop-advice";
+import { StreetSolveCache } from "@/lib/self-play/street-cache";
 import { spotFor, type SolveEnv } from "./advice-runner";
 
 type Turn = Extract<ReturnType<typeof handTurn>, { kind: "postflop" }>;
@@ -37,7 +38,7 @@ function libraryFor(hand: SelfPlayHand, turn: Turn) {
     { status: 200, headers: { "content-type": "application/json" } }));
 }
 
-const env = (patch: Partial<SolveEnv> = {}): SolveEnv => ({ native: false, multiwayStreets: [], wasmSupported: false, signal: new AbortController().signal, ...patch });
+const env = (patch: Partial<SolveEnv> = {}): SolveEnv => ({ native: false, multiwayStreets: [], wasmSupported: false, signal: new AbortController().signal, streetCache: new StreetSolveCache(), ...patch });
 
 afterEach(() => {
   resetFlopLibraryCache();

@@ -4,7 +4,8 @@ import { facesAggression, getSolverPreset, laterStreetsCheckedDown } from "../so
 import type { PostflopContext } from "../postflop-hand-state";
 import type { PostflopActionType } from "../postflop-machine";
 import { buildWasmSolveRequest, MAX_TURN_AGGRESSIONS_WITH_RIVER, type WasmSolveRequest } from "../wasm-solver/request";
-import { BOARD_COUNT, postflopSetup, SLOT_POSITIONS, type HandTurn, type PostflopStreet, type SelfPlayHand } from "./hand-state";
+import { STREET_EXPORT_NODES } from "./street-cache";
+import { BOARD_COUNT, positionsOf, postflopSetup, type HandTurn, type PostflopStreet, type SelfPlayHand } from "./hand-state";
 
 export type SolveBackend = "native" | "wasm";
 type PostflopTurn = Extract<HandTurn, { kind: "postflop" }>;
@@ -22,7 +23,7 @@ export function streetStartSeats(hand: SelfPlayHand, street: PostflopStreet): nu
  * postflop actions, and the board. The acting seat's own combo is kept in its range so the solver can answer for it.
  */
 export function streetStartRange(hand: SelfPlayHand, street: PostflopStreet, seat: number, actor: { seat: number; hole: readonly [string, string] }): string {
-  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: SLOT_POSITIONS[seat], stack: hand.startStacks[seat], tableSize: 6 }).text;
+  const preflop = inferRangeFromPreflop({ actions: hand.preflop, seat, position: positionsOf(hand)[seat], stack: hand.startStacks[seat], tableSize: hand.tableSize }).text;
   const earlier = hand.postflop.filter(action => action.seat === seat && action.street !== street).map(action => action.type);
   const range = conditionRangeOnPostflop({ rangeText: preflop, boardCodes: hand.board.slice(0, BOARD_COUNT[street]), actions: earlier });
   return seat === actor.seat ? ensureComboInRange(range, [...actor.hole]) : range;
@@ -30,9 +31,11 @@ export function streetStartRange(hand: SelfPlayHand, street: PostflopStreet, sea
 
 /**
  * The heads-up DCFR request for the acting seat, built the way the postflop panel builds it. `actorHole` is the only
- * hole-card input: other seats' cards never reach the solver. Null when the street did not start heads-up.
+ * hole-card input to the solve: other seats' cards never shape the game solved. `exportCombos` only asks the solver
+ * to also report the street's later nodes for those hands (see street-cache.ts), which leaves the solve unchanged.
+ * Null when the street did not start heads-up.
  */
-export function headsUpRequest(hand: SelfPlayHand, turn: PostflopTurn, actorHole: readonly [string, string], backend: SolveBackend, iterationCostNs?: number): WasmSolveRequest | null {
+export function headsUpRequest(hand: SelfPlayHand, turn: PostflopTurn, actorHole: readonly [string, string], backend: SolveBackend, iterationCostNs?: number, exportCombos: readonly (readonly [string, string])[] = []): WasmSolveRequest | null {
   const seats = streetStartSeats(hand, turn.street);
   if (seats.length !== 2) return null;
   const { order } = postflopSetup(hand);
@@ -50,12 +53,13 @@ export function headsUpRequest(hand: SelfPlayHand, turn: PostflopTurn, actorHole
     ...(preset.laterStreets ? { laterStreets: preset.laterStreets } : {}),
     ...(preset.allInPotRatio === undefined ? {} : { allInPotRatio: preset.allInPotRatio }),
     ...(backend === "wasm" && iterationCostNs !== undefined ? { iterationCostNs } : {}),
+    ...(exportCombos.length ? { exportStreet: { combos: exportCombos.map(cards => [...cards]), maxNodes: STREET_EXPORT_NODES[turn.street] } } : {}),
   });
 }
 
-/** Cache key: the solved spot without the machine-specific iteration planning. */
+/** Cache key: the solved spot without the machine-specific iteration planning or the extra exported answers. */
 export function adviceKey(request: WasmSolveRequest): string {
-  return JSON.stringify({ ...request, iterationCostNs: undefined });
+  return JSON.stringify({ ...request, iterationCostNs: undefined, export: undefined });
 }
 
 /** True when the solved tree had no betting after this street, so later streets were checked down. */

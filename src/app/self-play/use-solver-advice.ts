@@ -5,6 +5,7 @@ import { timed } from "@/lib/timing";
 import { isWasmSolverSupported } from "@/lib/wasm-solver/client";
 import { MULTIWAY_MAX_PLAYERS } from "@/lib/wasm-solver/multiway-request";
 import type { PostflopAdvice } from "@/lib/self-play/postflop-advice";
+import { StreetSolveCache } from "@/lib/self-play/street-cache";
 import type { SolveSpot } from "./advice-runner";
 
 /** After a native failure (busy server, error), skip the server for this long instead of retrying every spot. */
@@ -55,6 +56,8 @@ export function useSolverAdvice(current: SolveSpot | null) {
   // Synchronous guard: React may run an effect twice before state updates land (StrictMode, fast re-renders).
   const inFlight = useRef<InFlight | null>(null);
   const nativeCooldownUntil = useRef(0);
+  // Answers for later nodes of a street, exported by its earlier solves; kept for the current hand only.
+  const streetCache = useRef(new StreetSolveCache());
 
   const enqueue = useCallback((spot: SolveSpot) => {
     setQueue(pending => pending.some(item => item.key === spot.key) ? pending : [...pending, spot].slice(-MAX_QUEUED_SPOTS));
@@ -74,7 +77,7 @@ export function useSolverAdvice(current: SolveSpot | null) {
     const job: InFlight = { key: spot.key, controller: new AbortController() };
     inFlight.current = job;
     queueMicrotask(() => setRunning(spot.key));
-    const env = { native: capability.native && Date.now() >= nativeCooldownUntil.current, multiwayStreets: capability.multiwayStreets, wasmSupported, signal: job.controller.signal };
+    const env = { native: capability.native && Date.now() >= nativeCooldownUntil.current, multiwayStreets: capability.multiwayStreets, wasmSupported, signal: job.controller.signal, streetCache: streetCache.current };
     timed(() => spot.run(env))
       .then(({ value, elapsedMs }): AdviceEntry => {
         if (value.nativeFailed) nativeCooldownUntil.current = Date.now() + NATIVE_COOLDOWN_MS;
@@ -100,6 +103,7 @@ export function useSolverAdvice(current: SolveSpot | null) {
   const reset = useCallback(() => {
     inFlight.current?.controller.abort();
     inFlight.current = null;
+    streetCache.current.clear();
     setRunning(null);
     setQueue([]);
     setEntries({});

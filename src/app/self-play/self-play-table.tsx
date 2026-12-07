@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { bucketOrder, loadPreflopPack } from "@/lib/preflop-packs";
 import { createSeed } from "@/lib/self-play/deck";
-import { applyAction, canUndo, committedBySeat, createHand, handTurn, MAX_PLAYERS, MIN_PLAYERS, SLOT_POSITIONS, undoAction, visibleBoard, type SelfPlayHand } from "@/lib/self-play/hand-state";
+import { applyAction, canUndo, committedBySeat, createHand, handTurn, isHeadsUp, MAX_PLAYERS, MIN_PLAYERS, positionsOf, undoAction, visibleBoard, type SelfPlayHand } from "@/lib/self-play/hand-state";
 import { gradePreflop, preflopAdvice } from "@/lib/self-play/preflop-advice";
 import { spotFor, type SolveSpot } from "./advice-runner";
 import { carryStacks, finishHand } from "@/lib/self-play/settlement";
@@ -80,13 +80,14 @@ export default function SelfPlayTable() {
   }, [hand, turn, actingCards]);
   const solver = useSolverAdvice(postflop.spot);
   const stackBucket = advice ? bucketOrder(advice.effectiveStack)[0] : null;
+  const tableSize = hand?.tableSize ?? 6;
   useEffect(() => {
     if (stackBucket === null) return;
     let active = true;
-    loadPreflopPack(6, stackBucket).then(pack => { if (active && pack) setPackRevision(value => value + 1); })
+    loadPreflopPack(tableSize, stackBucket).then(pack => { if (active && pack) setPackRevision(value => value + 1); })
       .catch(error => { if (active) setMessage(error instanceof Error ? `프리플랍 솔브 데이터를 불러오지 못했습니다: ${error.message}` : "프리플랍 솔브 데이터를 불러오지 못했습니다."); });
     return () => { active = false; };
-  }, [stackBucket]);
+  }, [stackBucket, tableSize]);
 
   if (!session || !hand || !turn) {
     return <SetupScreen onStart={(players, stack, seed) => {
@@ -97,16 +98,21 @@ export default function SelfPlayTable() {
   }
 
   const committed = committedBySeat(hand);
+  const positions = positionsOf(hand);
   const pot = Math.round(committed.reduce((sum, amount) => sum + amount, 0) * 100) / 100;
   const board = visibleBoard(hand, turn);
   const decisionPoint = `${session.handNo}:${hand.preflop.length}:${hand.postflop.length}`;
   const adviceRevealed = !adviceFirst || adviceShownFor === decisionPoint;
+  const headsUp = isHeadsUp(hand);
+  // Heads-up the small blind is the button.
+  const buttonPosition = headsUp ? "SB" : "BTN";
   const postflopNotes = [
-    ...(session.stacks.length === 2 ? ["APPROX HU: 2인은 6-max SB vs BB로 근사합니다 (SB가 포스트플랍 선행동)."] : []),
+    ...(headsUp ? ["APPROX HU: 포스트플랍 순서는 헤즈업 규칙(BB 선행동, 버튼=SB 후행동)이지만 레인지는 6-max SB vs BB 프리플랍에서 추정합니다."] : []),
     ...(solver.capability?.native === false ? ["네이티브 솔버가 없어 헤즈업은 브라우저에서 계산합니다 (느리고 트리가 단순합니다)."] : []),
   ];
-  // Fewer than six players fill the 6-max slots from the blinds outward; the empty early seats are folds in the pack.
-  const preflopNote = session.stacks.length < 6 ? `APPROX TABLE: ${session.stacks.length}인 테이블을 6-max 팩에 앞 좌석 폴드로 대입합니다.` : null;
+  // A short-handed table fills the 6-max or 8-max slots from the blinds outward; the empty early seats are folds in the pack.
+  const preflopNote = headsUp ? "APPROX HU PREFLOP: 헤즈업 프리플랍은 6-max SB vs BB 팩으로 근사합니다 (실제 헤즈업보다 좁은 레인지)."
+    : session.stacks.length < hand.tableSize ? `APPROX TABLE: ${session.stacks.length}인 테이블을 ${hand.tableSize}-max 팩에 앞 좌석 폴드로 대입합니다.` : null;
 
   function act(type: ActionType, amount: number) {
     if (!session || !turn || turn.kind === "over") return;
@@ -145,18 +151,18 @@ export default function SelfPlayTable() {
           <label><input type="checkbox" checked={hideOthers} onChange={event => setHideOthers(event.target.checked)} /> 차례가 아닌 좌석 카드 숨기기</label>
           <label><input type="checkbox" checked={adviceFirst} onChange={event => setAdviceFirst(event.target.checked)} /> 조언은 버튼을 눌러야 보기</label>
         </div>
-        <div className="poker-scene">
+        <div className={`poker-scene${hand.tableSize === 8 ? " sp-scene-8" : ""}`}>
           <div className="poker-table"><div className="sp-board">{board.map(card => <PlayingCard key={card} code={card} />)}</div><div className="pot-chip">POT<br /><b>{pot.toFixed(2)} BB</b></div></div>
-          {seatCoordinates[6].map((point, seat) => {
+          {seatCoordinates[hand.tableSize].map((point, seat) => {
             const player = hand.seatPlayer[seat];
             if (player === null) return null;
             const cards = hand.holeCards[seat]!;
             const folded = [...hand.preflop, ...hand.postflop].some(action => action.seat === seat && action.type === "fold");
             const winner = result?.ok && result.winners.includes(seat);
             return <div key={seat} className={`seat sp-seat ${seat === actingSeat ? "current-turn hero" : ""} ${folded ? "fold" : ""} ${winner ? "sp-winner" : ""}`} style={{ left: `${point.left}%`, top: `${point.top}%` }}>
-              <span className="seat-info"><b>P{player + 1} · {SLOT_POSITIONS[seat]}</b><small>{(hand.startStacks[seat] - committed[seat]).toFixed(2)}BB{committed[seat] > 0 ? ` · 투입 ${committed[seat]}` : ""}</small>
+              <span className="seat-info"><b>P{player + 1} · {positions[seat]}</b><small>{(hand.startStacks[seat] - committed[seat]).toFixed(2)}BB{committed[seat] > 0 ? ` · 투입 ${committed[seat]}` : ""}</small>
                 <span className="sp-hole">{cards.map(card => <PlayingCard key={card} code={card} hidden={!showCards(seat)} />)}</span></span>
-              {SLOT_POSITIONS[seat] === "BTN" && <i className="dealer">D</i>}
+              {positions[seat] === buttonPosition && <i className="dealer">D</i>}
             </div>;
           })}
         </div>
@@ -169,7 +175,7 @@ export default function SelfPlayTable() {
           queued={solver.running !== null && solver.running !== postflop.spot?.key} notes={postflopNotes} revealed={adviceRevealed} onReveal={() => setAdviceShownFor(decisionPoint)} onRetry={() => { if (postflop.spot) solver.retry(postflop.spot); }} />}
         {turn.kind !== "over" && <PlayDock key={`${hand.preflop.length}-${hand.postflop.length}`} hand={hand} turn={turn} onAct={act} />}
         {turn.kind === "over" && result && (result.ok
-          ? <div className="sp-result">{result.winners.map(seat => <p key={seat}>P{hand.seatPlayer[seat]! + 1} ({SLOT_POSITIONS[seat]}) +{result.payouts[seat]}BB</p>)}<button type="button" onClick={nextHand}>다음 핸드</button></div>
+          ? <div className="sp-result">{result.winners.map(seat => <p key={seat}>P{hand.seatPlayer[seat]! + 1} ({positions[seat]}) +{result.payouts[seat]}BB</p>)}<button type="button" onClick={nextHand}>다음 핸드</button></div>
           : <p className="validation-message">{result.message}</p>)}
         {message && <p className="validation-message">{message}</p>}
         <button type="button" className="sp-undo" onClick={undo} disabled={!canUndo(hand)}>↶ 실행 취소</button>

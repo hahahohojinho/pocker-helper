@@ -7,6 +7,8 @@ import type { HandTurn, PostflopStreet, SelfPlayHand } from "@/lib/self-play/han
 import { checkedDown, headsUpRequest, parsePostflopAdvice, streetStartSeats, type PostflopAdvice } from "@/lib/self-play/postflop-advice";
 import { multiwayRequest } from "@/lib/self-play/model-advice";
 import { runModelAdvice } from "@/lib/self-play/model-client";
+import type { StreetSolveCache } from "@/lib/self-play/street-cache";
+import type { WasmSolveRequest } from "@/lib/wasm-solver/request";
 
 type PostflopTurn = Extract<HandTurn, { kind: "postflop" }>;
 /** Same limit as the postflop panel: a single-threaded browser flop solve can take over a minute. */
@@ -15,7 +17,7 @@ const MIN_COST_SAMPLE_ITERATIONS = 3;
 function browserStorage() { try { return window.localStorage; } catch { return undefined; } }
 
 /** What the page can use right now; `native` is false while the server solver is cooling down after a failure. */
-export interface SolveEnv { native: boolean; multiwayStreets: readonly string[]; wasmSupported: boolean; signal: AbortSignal; }
+export interface SolveEnv { native: boolean; multiwayStreets: readonly string[]; wasmSupported: boolean; signal: AbortSignal; streetCache: StreetSolveCache; }
 /** `retryable`: a stand-in answer (the model) given only because a solver was unavailable; worth solving again later. */
 export interface SolvedAdvice { advice: PostflopAdvice; method: string; notes: string[]; nativeFailed: boolean; retryable?: boolean; }
 export interface SolveSpot { key: string; street: PostflopStreet; run: (env: SolveEnv) => Promise<SolvedAdvice>; }
@@ -42,13 +44,34 @@ async function fromLibrary(hand: SelfPlayHand, turn: PostflopTurn, hole: readonl
   }
 }
 
+const CACHE_NOTE = "같은 스트리트의 앞선 솔브가 이 노드도 계산해 두어 그대로 사용했습니다 (같은 레인지, 트리, 예산).";
+
+/** Hole cards of the seats that started the street: the solve also answers their later decisions on it. */
+const streetCombos = (hand: SelfPlayHand, turn: PostflopTurn) => streetStartSeats(hand, turn.street).flatMap(seat => hand.holeCards[seat] ? [hand.holeCards[seat]!] : []);
+
+/** An answer an earlier solve of this street already holds for this node, by backend; building a request can throw. */
+function cachedHeadsUp(hand: SelfPlayHand, turn: PostflopTurn, hole: readonly [string, string], env: SolveEnv): SolvedAdvice | null {
+  for (const backend of ["native", "wasm"] as const) {
+    let request: WasmSolveRequest | null;
+    try { request = headsUpRequest(hand, turn, hole, backend); } catch { continue; }
+    const raw = request && env.streetCache.lookup(request);
+    if (raw) return { advice: parsePostflopAdvice(raw), method: backend === "native" ? "HU DCFR NATIVE" : "HU DCFR WASM", notes: [...(checkedDown(backend, turn) ? [CHECKDOWN_NOTE] : []), CACHE_NOTE], nativeFailed: false };
+  }
+  return null;
+}
+
 async function headsUp(hand: SelfPlayHand, turn: PostflopTurn, hole: readonly [string, string], env: SolveEnv): Promise<SolvedAdvice> {
+  const cached = cachedHeadsUp(hand, turn, hole, env);
+  if (cached) return cached;
+  const combos = streetCombos(hand, turn);
   let nativeFailed = false;
   if (env.native) {
-    const request = headsUpRequest(hand, turn, hole, "native");
+    const request = headsUpRequest(hand, turn, hole, "native", undefined, combos);
     if (!request) throw new Error("이 스팟은 헤즈업 솔버로 풀 수 없습니다.");
     try {
-      const advice = parsePostflopAdvice(await runNativeSolve(request, { signal: env.signal }));
+      const raw = await runNativeSolve(request, { signal: env.signal });
+      const advice = parsePostflopAdvice(raw);
+      env.streetCache.store(request, raw);
       return { advice, method: "HU DCFR NATIVE", notes: checkedDown("native", turn) ? [CHECKDOWN_NOTE] : [], nativeFailed };
     } catch (error) {
       if (env.signal.aborted) throw error;
@@ -60,7 +83,7 @@ async function headsUp(hand: SelfPlayHand, turn: PostflopTurn, hole: readonly [s
     }
   }
   if (!env.wasmSupported) throw new Error("이 브라우저는 WebAssembly 솔버를 지원하지 않습니다.");
-  const request = headsUpRequest(hand, turn, hole, "wasm", loadIterationCost(browserStorage(), turn.street));
+  const request = headsUpRequest(hand, turn, hole, "wasm", loadIterationCost(browserStorage(), turn.street), combos);
   if (!request) throw new Error("이 스팟은 헤즈업 솔버로 풀 수 없습니다.");
   const { value: raw, elapsedMs } = await timed(() => runWasmSolve(request, { timeoutMs: WASM_SOLVE_TIMEOUT_MS, signal: env.signal }));
   try {
@@ -69,7 +92,9 @@ async function headsUp(hand: SelfPlayHand, turn: PostflopTurn, hole: readonly [s
     if (workUnits && iterations && iterations > MIN_COST_SAMPLE_ITERATIONS && stoppedBy === "deadline") recordIterationCost(browserStorage(), turn.street, { elapsedMs, workUnits, iterations });
   } catch { /* Cost learning is best effort; a malformed answer is reported when it is parsed as advice. */ }
   const notes = [...(checkedDown("wasm", turn) ? [CHECKDOWN_NOTE] : []), ...(nativeFailed ? [nativeFallbackNote] : [])];
-  return { advice: parsePostflopAdvice(raw), method: "HU DCFR WASM", notes, nativeFailed };
+  const advice = parsePostflopAdvice(raw);
+  env.streetCache.store(request, raw);
+  return { advice, method: "HU DCFR WASM", notes, nativeFailed };
 }
 
 const CHECKDOWN_NOTE = "이후 스트리트 체크다운 근사: 다음 스트리트 베팅 없이 계산된 트리입니다.";

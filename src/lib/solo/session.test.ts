@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, handTurn, SLOT_POSITIONS, visibleBoard } from "../self-play/hand-state";
-import { createSoloHand, handSeed, heroSeatOf, heroSlotFor, rewindToHero, seatablePositions } from "./session";
+import { applyAction, handTurn, visibleBoard } from "../self-play/hand-state";
+import { createSoloHand, handSeed, heroSeatOf, heroSlotFor, rewindToHero, seatablePositions, SLOT_POSITIONS } from "./session";
 
 describe("solo table layout", () => {
   it("offers only the positions a table size has, in preflop order", () => {
@@ -49,21 +49,25 @@ describe("createSoloHand", () => {
 
 describe("rewindToHero", () => {
   it("removes the hero's last decision and everything the CPU did after it", () => {
-    // Heads-up from the small blind: the hero limps, the big blind checks, then the hero bets the flop.
+    // Heads-up from the small blind (the button): the hero limps, the big blind checks preflop and again first on
+    // the flop (heads-up order), then the hero bets.
     const heroSlot = heroSlotFor(2, "SB");
     const hand = createSoloHand({ seed: 12, handNo: 0, stacks: [100, 100], heroSlot });
     const limped = applyAction(hand, "limp", 1);
     if (!limped.ok) throw new Error(limped.message);
     const checked = applyAction(limped.hand, "check", 0);
     if (!checked.ok) throw new Error(checked.message);
-    expect(handTurn(checked.hand)).toMatchObject({ kind: "postflop", street: "flop", seat: heroSlot });
-    const bet = applyAction(checked.hand, "bet", 2);
+    expect(handTurn(checked.hand)).toMatchObject({ kind: "postflop", street: "flop", seat: heroSlotFor(2, "BB") });
+    const flopCheck = applyAction(checked.hand, "check", 0);
+    if (!flopCheck.ok) throw new Error(flopCheck.message);
+    expect(handTurn(flopCheck.hand)).toMatchObject({ kind: "postflop", street: "flop", seat: heroSlot });
+    const bet = applyAction(flopCheck.hand, "bet", 2);
     if (!bet.ok) throw new Error(bet.message);
     const answered = applyAction(bet.hand, "call", 2);
     if (!answered.ok) throw new Error(answered.message);
     const rewound = rewindToHero(answered.hand, heroSlot);
     expect(rewound).not.toBeNull();
-    expect(rewound!.postflop).toHaveLength(0);
+    expect(rewound!.postflop).toHaveLength(1);
     expect(handTurn(rewound!)).toMatchObject({ kind: "postflop", street: "flop", seat: heroSlot });
     expect(rewound!.preflop.filter(action => !action.implicit)).toHaveLength(2);
   });
