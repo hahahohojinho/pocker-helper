@@ -57,6 +57,13 @@ describe("settleHand", () => {
     const result = settle({ ...record, seats, preflop });
     expect(result.ok).toBe(true);
     if (result.ok) expect([result.payouts[5], result.payouts[0]]).toEqual([6.25, 6.24]);
+    // With the button on slot 5 instead (as heads-up self play moves it to the SB slot), slot 0 is first to its left.
+    const moved = { ...record, seats, preflop };
+    const replay = replayHandRecord(moved, { checkWinners: false });
+    if (!replay.ok) throw new Error(replay.message);
+    const shifted = settleHand(moved, replay.end, replay.preflopState, undefined, 5);
+    if (shifted.ok) expect([shifted.payouts[5], shifted.payouts[0]]).toEqual([6.24, 6.25]);
+    else throw new Error(shifted.message);
   });
   it("only takes a blind as large as a short stack", () => {
     // SB posts from a 0.3bb stack: it can only lose 0.3, and chips stay conserved.

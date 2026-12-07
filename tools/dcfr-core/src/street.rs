@@ -14,6 +14,34 @@ use crate::solve::{bet_config, combo_answer};
 pub const MAX_EXPORT_NODES: u8 = 24;
 /// Upper bound on exported combos (one per seat of a six-handed table).
 pub const MAX_EXPORT_COMBOS: usize = 6;
+/// Natively, exports stop once the solve's time budget is exceeded by this much; the server kills the adapter 10 s
+/// past the budget, and the requested node's answer must not be lost to optional extras.
+const EXPORT_SLACK_MS: u64 = 1000;
+
+/// Whether more nodes may still be exported: natively until the budget plus slack has passed since `started`;
+/// wasm has no clock here and relies on the node cap (a slow export only costs the user's own tab).
+pub(crate) struct ExportClock {
+    #[cfg(all(panic = "unwind", not(target_arch = "wasm32")))]
+    deadline: Option<std::time::Instant>,
+}
+
+impl ExportClock {
+    /// Call before the solve starts, so the deadline covers the solve and the export together.
+    pub(crate) fn start(_budget_ms: Option<u32>) -> ExportClock {
+        ExportClock {
+            #[cfg(all(panic = "unwind", not(target_arch = "wasm32")))]
+            deadline: _budget_ms.map(|budget| std::time::Instant::now() + std::time::Duration::from_millis(u64::from(budget) + EXPORT_SLACK_MS)),
+        }
+    }
+
+    fn has_time(&self) -> bool {
+        #[cfg(all(panic = "unwind", not(target_arch = "wasm32")))]
+        if let Some(deadline) = self.deadline {
+            return std::time::Instant::now() < deadline;
+        }
+        true
+    }
+}
 
 /// Which later nodes to answer and for which combos (original combo index, "AhKd").
 pub struct Export {
@@ -61,10 +89,14 @@ pub(crate) fn street_nodes(request: &SolveRequest, limit: usize) -> Vec<Vec<Acti
 }
 
 /// `[{history, player, answers: {"AhKd": answer}}]` for the later nodes on this street where an exported combo is in
-/// the acting player's range. Nodes no exported combo can reach are left out without an EV traversal.
-pub(crate) fn export_street(solver: &SubgameSolver, request: &SolveRequest, export: &Export) -> Result<Value, String> {
+/// the acting player's range. Nodes no exported combo can reach are left out without an EV traversal, and nodes still
+/// waiting when `clock` runs out are left out too (nearest first, as the walk is breadth first).
+pub(crate) fn export_street(solver: &SubgameSolver, request: &SolveRequest, export: &Export, clock: &ExportClock) -> Result<Value, String> {
     let mut nodes = Vec::new();
     for history in street_nodes(request, export.max_nodes as usize) {
+        if !clock.has_time() {
+            break;
+        }
         let player = solver.get_player(&history).ok_or("an exported node is missing from the solver tree")?;
         let weights = &request.ranges[player as usize].weights;
         let combos: Vec<&(usize, String)> = export.combos.iter().filter(|(combo, _)| weights[*combo].is_finite() && weights[*combo] > 0.0).collect();

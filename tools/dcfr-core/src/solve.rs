@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::estimate::{estimate, MAX_TREE_NODES};
 use crate::request::SolveRequest;
-use crate::street::export_street;
+use crate::street::{export_street, ExportClock};
 use crate::run::{plan_iterations, run, RunReport, StoppedBy};
 use crate::SolveOptions;
 
@@ -159,6 +159,7 @@ pub(crate) fn combo_answer(node_strategy: &[(u16, Vec<(Action, f32)>)], action_e
 /// Solves the request within its optional time budget, reporting `(completed, total)` iterations.
 pub fn solve(request: &SolveRequest, options: SolveOptions, on_progress: &mut dyn FnMut(u32, u32)) -> Result<Value, String> {
     let hero_index = request.hero_index.ok_or("hero is required")?;
+    let clock = ExportClock::start(request.time_budget_ms);
     let Solved { solver, report, total, work_units, tree_bytes } = solve_tree(request, options, on_progress)?;
     let history = &request.history;
     let player = solver.get_player(history).ok_or("history does not reach a decision node in the solver tree")?;
@@ -168,7 +169,7 @@ pub fn solve(request: &SolveRequest, options: SolveOptions, on_progress: &mut dy
         return Err("hero combo is not in the acting player's range".into());
     }
     let mut result = combo_answer(&node_strategy, &action_evs, hero_index)?;
-    let street_nodes = request.export.as_ref().map(|export| export_street(&solver, request, export)).transpose()?;
+    let street_nodes = request.export.as_ref().map(|export| export_street(&solver, request, export, &clock)).transpose()?;
     let fields = result.as_object_mut().ok_or("combo answer is not an object")?;
     for (key, value) in [
         ("source", json!(options.source)),

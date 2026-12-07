@@ -61,7 +61,9 @@ export class StreetSolveCache {
 
   /** The normalized solver JSON for the request's hero at the request's node, or null. */
   lookup(request: WasmSolveRequest): string | null {
-    return this.solves.get(streetSolveKey(request))?.get(lineKey(request.history))?.[request.hero] ?? null;
+    const answers = this.solves.get(streetSolveKey(request))?.get(lineKey(request.history));
+    // Own keys only: a combo string never names an inherited property, but this keeps the return type honest.
+    return answers && Object.hasOwn(answers, request.hero) ? answers[request.hero] : null;
   }
 
   clear() { this.solves.clear(); }

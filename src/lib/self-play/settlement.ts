@@ -3,7 +3,7 @@ import { comboToClass, type HandRecordV1 } from "../profiling/hand-record";
 import { bestHolders, replayHandRecord, type HandEnd } from "../profiling/hand-replay";
 import { settleHand } from "../profiling/settle";
 import type { RakeSetting } from "../table-config";
-import { handTurn, isHeadsUp, visibleBoard, type SelfPlayHand } from "./hand-state";
+import { handTurn, isHeadsUp, SLOT_POSITIONS, visibleBoard, type SelfPlayHand } from "./hand-state";
 
 export type HandResult =
   | { ok: true; record: HandRecordV1; end: HandEnd; winners: number[]; payouts: number[]; stacks: number[]; rake: number }
@@ -15,6 +15,7 @@ export type HandResult =
  */
 export function finishHand(hand: SelfPlayHand, rake: RakeSetting, playedAt = new Date().toISOString()): HandResult {
   const turn = handTurn(hand);
+  const headsUp = isHeadsUp(hand);
   if (turn.kind !== "over") return { ok: false, message: "핸드가 아직 끝나지 않았습니다." };
   // The record needs one hero; any seated slot will do, since self-play profiles no one.
   const heroSeat = hand.seatPlayer.findIndex(player => player !== null);
@@ -25,7 +26,7 @@ export function finishHand(hand: SelfPlayHand, rake: RakeSetting, playedAt = new
     holeCards: Object.fromEntries(hand.holeCards.flatMap((cards, seat) => cards ? [[seat, cards]] : [])),
   };
   const draft = buildHandRecord({ ...base, winners: turn.liveSeats });
-  const replay = replayHandRecord(draft, { checkWinners: false, headsUp: isHeadsUp(hand) });
+  const replay = replayHandRecord(draft, { checkWinners: false, headsUp });
   if (!replay.ok) return { ok: false, message: replay.message };
   if (!replay.end.finished) return { ok: false, message: replay.end.pending };
   const best = replay.end.showdown ? bestHolders(draft, replay.end.liveSeats) : replay.end.liveSeats;
@@ -33,7 +34,8 @@ export function finishHand(hand: SelfPlayHand, rake: RakeSetting, playedAt = new
   if (!best) return { ok: false, message: "쇼다운 승자를 판정할 수 없습니다." };
   const winners = best;
   const record = { ...draft, winners };
-  const settlement = settleHand(record, replay.end, replay.preflopState, rake);
+  // Heads-up the SB slot is the button, so an odd cent goes to the big blind.
+  const settlement = settleHand(record, replay.end, replay.preflopState, rake, headsUp ? SLOT_POSITIONS.indexOf("SB") : 0);
   if (!settlement.ok) return { ok: false, message: settlement.message };
   return { ok: true, record, end: replay.end, winners, payouts: settlement.payouts, stacks: settlement.stacks, rake: settlement.rake };
 }
