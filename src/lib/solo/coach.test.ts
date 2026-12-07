@@ -98,7 +98,7 @@ describe("preflop coach", () => {
 
   it("grades by how often the strategy takes the chosen line", () => {
     const { advice } = adviceFor(["As", "Ah"]);
-    expect(gradePreflopChoice(advice, "open")).toMatchObject({ verdict: "good", chosen: "3-bet 100%" });
+    expect(gradePreflopChoice(advice, "open")).toMatchObject({ verdict: "good", chosen: "Open 100%", recommended: "Open 100%" });
     const fold = gradePreflopChoice(advice, "fold");
     expect(fold.verdict).toBe("mistake");
     expect(fold.note).toContain("기준선은");

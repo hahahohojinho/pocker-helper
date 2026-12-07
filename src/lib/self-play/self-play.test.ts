@@ -175,7 +175,8 @@ describe("preflop advice", () => {
     if (!advice) throw new Error("no advice");
     expect(advice.hand).toBe("AA");
     expect(gradePreflop(advice, "fold").verdict).toBe("mistake");
-    expect(gradePreflop(advice, "open")).toMatchObject({ bucket: "3-bet", best: "3-bet", verdict: "good" });
+    expect(gradePreflop(advice, "open")).toMatchObject({ bucket: "3-bet", best: "3-bet", label: "Open", bestLabel: "Open", verdict: "good" });
+    expect(gradePreflop(advice, "limp")).toMatchObject({ bucket: "Call", label: "Limp" });
     expect(preflopBucket("limp")).toBe("Call");
     expect(preflopAdvice(hand, 3, ["As", "As"])).toBeNull();
   });

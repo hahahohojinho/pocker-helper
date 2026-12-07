@@ -29,6 +29,9 @@ export interface PreflopGrade {
   frequency: number;
   best: PreflopBucket;
   bestFrequency: number;
+  /** Display names of `bucket` and `best` for the spot (e.g. Limp/Open unopened, Check/Iso raise in a limped pot). */
+  label: string;
+  bestLabel: string;
   /** "good": the strategy's main line or played at least 25%; "mixed": played sometimes; "mistake": almost never. */
   verdict: "good" | "mixed" | "mistake";
 }
@@ -45,5 +48,11 @@ export function gradePreflop(advice: PreflopAdvice, type: PlayerActionType): Pre
   const best = (Object.keys(advice.frequencies) as PreflopBucket[]).sort((left, right) => share(right) - share(left))[0];
   const bestFrequency = share(best);
   const verdict = bucket === best || frequency >= MAIN_LINE ? "good" : frequency >= RARE_LINE ? "mixed" : "mistake";
-  return { bucket, frequency, best, bestFrequency, verdict };
+  return { bucket, frequency, best, bestFrequency, label: displayLabel(advice, bucket), bestLabel: displayLabel(advice, best), verdict };
+}
+
+/** `displayFrequencies` lists the buckets in `frequencies` key order; fall back to the bucket name if it is missing. */
+function displayLabel(advice: PreflopAdvice, bucket: PreflopBucket): string {
+  const index = Object.keys(advice.frequencies).indexOf(bucket);
+  return advice.displayFrequencies[index]?.action ?? bucket;
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased - master (2026-12-07)
 
+### Post-merge check and preflop grade labels
+- Browser E2E after the three-branch merge (`next dev` + native adapter): main panel smoke, self play 2 players (seed 11) and 3 players (seed 7), solo study page; no console errors.
+- Found: the local adapter exe predated the street cache and rejected `export` (HTTP 400), so self play silently fell back to wasm (flop 18 s at 17.8%). Rebuilt here; flop 8.5 s native, cached nodes 0.0 s. The exe is gitignored, so every PC must rebuild after pulling dcfr-core changes.
+- Fixed: preflop grades showed internal bucket names ("최다 3-bet 92%" for Open, "Call" for a BB check). `PreflopGrade` now carries `label`/`bestLabel` from the spot's display labels; self-play decision list and solo coach (`chosen`, `recommended`) use them.
+
 ### MODEL EV: re-raises and tighter bettor ranges
 - Measured MODEL EV against the native 3-way solver on 3-way turn/river spots: it agreed on the top action 68% of the time and its picks gave up 26.6 bb over 120 spots, almost all from raising into a bet (no re-raise in the model, bettor ranges barely narrowed by the bet).
 - Opponents now re-raise all in with combos at 60%+ equity against the bettor's range; the hero calls that only when it pays. Self play also narrows a bettor's range more for its bets on the current street.

@@ -75,7 +75,7 @@ export function DecisionList({ decisions, entries }: { decisions: readonly Decis
     <ol className="sp-decisions">
       {decisions.map(decision => {
         if (decision.grade) return <li key={decision.id} className={decision.grade.verdict}><span>{decision.label}</span>
-          <small>{VERDICT_LABELS[decision.grade.verdict]} · 선택 {Math.round(decision.grade.frequency * 100)}% · 최다 {decision.grade.best} {Math.round(decision.grade.bestFrequency * 100)}%</small></li>;
+          <small>{VERDICT_LABELS[decision.grade.verdict]} · 선택 {Math.round(decision.grade.frequency * 100)}% · 최다 {decision.grade.bestLabel} {Math.round(decision.grade.bestFrequency * 100)}%</small></li>;
         const entry = decision.solve ? entries[decision.solve.key] : undefined;
         const grade = entry?.status === "done" && decision.solve ? gradePostflop(entry.advice, decision.solve.type, decision.solve.amount, decision.solve.context, decision.solve.seat) : null;
         const pending = decision.solve && !entry ? "솔버 결과 대기 중" : entry?.status === "error" ? "솔버 실패로 채점 없음" : "채점 없음";

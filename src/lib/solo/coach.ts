@@ -167,10 +167,10 @@ const PREFLOP_VERDICT_KO: Record<PreflopGrade["verdict"], string> = {
 export function gradePreflopChoice(advice: PreflopAdvice, type: PlayerActionType): ChoiceGrade {
   const grade: PreflopGrade = gradePreflop(advice, type);
   const chosenFrequency = Math.round(grade.frequency * 100);
-  const best = `${advice.primaryDisplay} ${Math.round(grade.bestFrequency * 100)}%`;
+  const best = `${grade.bestLabel} ${Math.round(grade.bestFrequency * 100)}%`;
   return {
     verdict: grade.verdict,
-    chosen: `${grade.bucket} ${chosenFrequency}%`,
+    chosen: `${grade.label} ${chosenFrequency}%`,
     recommended: best,
     frequency: chosenFrequency,
     note: `${PREFLOP_VERDICT_KO[grade.verdict]} (선택 ${chosenFrequency}%). 기준선은 ${best}입니다. 프리플랍 팩은 빈도만 제공하므로 EV 손실은 표시하지 않습니다.`,
